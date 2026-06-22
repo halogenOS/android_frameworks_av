@@ -530,6 +530,9 @@ public:
     virtual bool isTrackActive_l(const sp<IAfTrack>& track) const REQUIRES(mutex()) = 0;
     virtual void addOutputTrack_l(const sp<IAfTrack>& track) REQUIRES(mutex()) = 0;
 
+    // The audio_port_handle_t of each sink in the thread's patch; empty without a patch.
+    virtual std::vector<audio_port_handle_t> outDevicePortIds_l() const REQUIRES(mutex()) = 0;
+
     // a very large number of suspend() will eventually wraparound, but unlikely
     virtual void suspend() = 0;
     virtual void restore() = 0;
@@ -562,6 +565,15 @@ public:
             EXCLUDES_ThreadBase_Mutex = 0;
 
     virtual bool hasMixer() const = 0;
+
+    // The format of the stream the thread writes, which may differ from the HAL format().
+    virtual audio_format_t sinkFormat() const = 0;
+
+    // The format a thread with a mixer sums its tracks in.
+    virtual audio_format_t mixerBufferFormat() const = 0;
+
+    // Whether AudioFlinger copies the samples of one track to the output unchanged.
+    virtual bool isStreamingBitPerfectly_l() REQUIRES(mutex()) = 0;
 
     virtual status_t setRequestedLatencyMode(audio_latency_mode_t mode) = 0;
 
@@ -732,6 +744,11 @@ public:
     // Sets the UID records silence - TODO(b/291317898)  move to IAfMmapCaptureThread
     virtual void setRecordSilenced(audio_port_handle_t portId, bool silenced)
             EXCLUDES_ThreadBase_Mutex = 0;
+
+    // The audio_port_handle_t of each current device.
+    virtual std::vector<audio_port_handle_t> outDevicePortIds_l() const REQUIRES(mutex()) = 0;
+
+    virtual bool hasActiveTracks_l() const REQUIRES(mutex()) = 0;
 };
 
 

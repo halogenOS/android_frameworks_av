@@ -483,6 +483,16 @@ public:
         }
     }
 
+    const std::map<audio_io_handle_t, sp<IAfPlaybackThread>>& playbackThreads_l() const
+            REQUIRES(mutex()) {
+        return mPlaybackThreads;
+    }
+
+    const std::map<audio_io_handle_t, sp<IAfMmapThread>>& mmapThreads_l() const
+            REQUIRES(mutex()) {
+        return mMmapThreads;
+    }
+
 private:
                             AudioFlinger() ANDROID_API;
     ~AudioFlinger() override;

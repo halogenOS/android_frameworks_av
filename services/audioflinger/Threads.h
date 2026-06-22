@@ -1322,6 +1322,21 @@ public:
 
     bool hasMixer() const override { return false; }
 
+    audio_format_t sinkFormat() const final { return mFormat; }
+
+    audio_format_t mixerBufferFormat() const final { return kMixerBufferFormat; }
+
+    bool isStreamingBitPerfectly_l() override REQUIRES(mutex()) { return false; }
+
+    std::vector<audio_port_handle_t> outDevicePortIds_l() const final REQUIRES(mutex()) {
+        std::vector<audio_port_handle_t> portIds;
+        portIds.reserve(mPatch.num_sinks);
+        for (unsigned int i = 0; i < mPatch.num_sinks; ++i) {
+            portIds.push_back(mPatch.sinks[i].id);
+        }
+        return portIds;
+    }
+
     status_t setRequestedLatencyMode(
             audio_latency_mode_t /* mode */) override { return INVALID_OPERATION; }
 
@@ -1422,6 +1437,8 @@ protected:
 
     // Size of mMixerBuffer in bytes: mNormalFrameCount * #channels * sampsize.
     size_t mMixerBufferSize GUARDED_BY(ThreadBase_ThreadLoop);
+
+    static constexpr audio_format_t kMixerBufferFormat = AUDIO_FORMAT_PCM_FLOAT;
 
     // The audio format of mMixerBuffer. Set to AUDIO_FORMAT_PCM_(FLOAT|16_BIT) only.
     audio_format_t mMixerBufferFormat GUARDED_BY(ThreadBase_ThreadLoop);
@@ -2406,6 +2423,12 @@ class MmapThread : public ThreadBase, public virtual IAfMmapThread
         return AUDIO_STREAM_DEFAULT;
     }
 
+    std::vector<audio_port_handle_t> outDevicePortIds_l() const final REQUIRES(mutex()) {
+        return mDeviceIds;
+    }
+
+    bool hasActiveTracks_l() const final REQUIRES(mutex()) { return !mActiveTracks.empty(); }
+
                 // Sets the UID records silence
     void setRecordSilenced(
             audio_port_handle_t /* portId */, bool /* silenced */) override
@@ -2560,6 +2583,11 @@ protected:
     mixer_state prepareTracks_l(std::vector<sp<IAfTrackBase>>* tracksToRemove) final
             REQUIRES(mutex(), ThreadBase_ThreadLoop);
     void threadLoop_mix() final REQUIRES(ThreadBase_ThreadLoop);
+
+public:
+    bool isStreamingBitPerfectly_l() final REQUIRES(mutex()) {
+        return getTrackToStreamBitPerfectly_l() != nullptr;
+    }
 
 private:
     sp<IAfTrack> getTrackToStreamBitPerfectly_l() REQUIRES(mutex());
