@@ -1,0 +1,36 @@
+//
+// SPDX-FileCopyrightText: The halogenOS Project
+// SPDX-License-Identifier: Apache-2.0
+//
+
+package {
+    default_applicable_licenses: ["frameworks_av_license"],
+}
+
+aidl_interface {
+    name: "custom.media.audio_information",
+    unstable: true,
+    local_include_dir: "aidl",
+    srcs: [
+        "aidl/custom/media/audio_information/AudioEffectInfo.aidl",
+        "aidl/custom/media/audio_information/AudioFormatInfo.aidl",
+        "aidl/custom/media/audio_information/AudioPathInfo.aidl",
+        "aidl/custom/media/audio_information/AudioPathType.aidl",
+        "aidl/custom/media/audio_information/AudioSourceInfo.aidl",
+        "aidl/custom/media/audio_information/BitPerfectReason.aidl",
+        "aidl/custom/media/audio_information/IAudioInformation.aidl",
+        "aidl/custom/media/audio_information/MixerStage.aidl",
+        "aidl/custom/media/audio_information/PcmSampleInfo.aidl",
+    ],
+    backend: {
+        cpp: {
+            enabled: true,
+        },
+        java: {
+            sdk_version: "system_current",
+        },
+        ndk: {
+            enabled: false,
+        },
+    },
+}
