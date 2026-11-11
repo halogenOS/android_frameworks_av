@@ -6570,6 +6570,7 @@ MixerThread::SinkCopyVerdict MixerThread::pickTrackToCopy_l(
 
 void MixerThread::updateSinkCopy_l() {
     const SinkCopyVerdict verdict = pickTrackToCopy_l(mMixedTracks);
+    mSinkCopyBlockers = verdict.ok() ? SinkCopyBlockers() : verdict.error();
     mTrackIdPicked = verdict.ok() ? std::optional((*verdict)->id()) : std::nullopt;
     copyTrackToSink_l(mTrackIdPicked.has_value() && mTrackIdPicked == mTrackIdPickedByLastMix
                               ? *verdict

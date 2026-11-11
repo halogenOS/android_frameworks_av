@@ -1329,6 +1329,8 @@ public:
 
     bool isStreamingBitPerfectly_l() override REQUIRES(mutex()) { return false; }
 
+    SinkCopyBlockers sinkCopyBlockers_l() const override REQUIRES(mutex()) { return {}; }
+
     std::vector<audio_port_handle_t> outDevicePortIds_l() const final REQUIRES(mutex()) {
         std::vector<audio_port_handle_t> portIds;
         portIds.reserve(mPatch.num_sinks);
@@ -1735,6 +1737,10 @@ public:
 
     bool isStreamingBitPerfectly_l() final REQUIRES(mutex()) { return mStreamingBitPerfectly; }
 
+    SinkCopyBlockers sinkCopyBlockers_l() const final REQUIRES(mutex()) {
+        return mSinkCopyBlockers;
+    }
+
 protected:
     // The track whose buffer the thread may copy into the sink buffer, or every condition that
     // blocks the copy.
@@ -1802,6 +1808,7 @@ private:
     std::optional<int> mTrackIdCopiedToSink GUARDED_BY(ThreadBase_ThreadLoop);
     // The copy state for readers that lock mutex() outside the thread loop.
     bool mStreamingBitPerfectly GUARDED_BY(mutex()) = false;
+    SinkCopyBlockers mSinkCopyBlockers GUARDED_BY(mutex()) = {SinkCopyBlocker::NO_AUDIBLE_TRACK};
 
                 // one-time initialization, no locks required
                 sp<FastMixer>     mFastMixer;     // non-0 if there is also a fast mixer

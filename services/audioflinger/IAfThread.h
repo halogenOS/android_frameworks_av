@@ -42,6 +42,7 @@
 #include <chrono>
 #include <initializer_list>
 #include <optional>
+#include <vector>
 
 namespace com::android::media::permission {
     class IPermissionProvider;
@@ -462,7 +463,7 @@ public:
 };
 
 // Why a mixer thread mixes the tracks on it instead of copying the buffer of one track into the
-// sink buffer unchanged.
+// sink buffer unchanged. The audio information service lists them in this order.
 enum class SinkCopyBlocker {
     // A stage after the mixer processes the sink buffer: a spatializer, a duplicating output or a
     // fast mixer.
@@ -501,6 +502,16 @@ public:
     }
 
     bool empty() const { return mBits.none(); }
+
+    std::vector<SinkCopyBlocker> values() const {
+        std::vector<SinkCopyBlocker> values;
+        for (size_t bit = 0; bit < mBits.size(); ++bit) {
+            if (mBits.test(bit)) {
+                values.push_back(static_cast<SinkCopyBlocker>(bit));
+            }
+        }
+        return values;
+    }
 
 private:
     // One bit per SinkCopyBlocker, set only through addIf. BALANCE is the last value.
@@ -622,6 +633,10 @@ public:
 
     // Whether AudioFlinger copies the samples of one track to the output unchanged.
     virtual bool isStreamingBitPerfectly_l() REQUIRES(mutex()) = 0;
+
+    // Every condition that blocks the mixer of the thread from copying one track into the sink
+    // buffer. Empty while it copies or starts to, and on threads without a mixer.
+    virtual SinkCopyBlockers sinkCopyBlockers_l() const REQUIRES(mutex()) = 0;
 
     virtual status_t setRequestedLatencyMode(audio_latency_mode_t mode) = 0;
 

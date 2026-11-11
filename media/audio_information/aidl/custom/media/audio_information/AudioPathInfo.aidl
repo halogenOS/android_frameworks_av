@@ -32,6 +32,9 @@ parcelable AudioPathInfo {
     /** AudioFlinger streams the samples of one track to the output unchanged. */
     boolean bitPerfect;
     int audibleTrackCount;
-    /** Empty when bitPerfect is set. */
+    /**
+     * Every condition that blocks copying the samples of the audible track to the output on a path
+     * with a mixer. Empty while the thread copies them or starts to, and on paths without a mixer.
+     */
     BitPerfectReason[] bitPerfectReasons;
 }

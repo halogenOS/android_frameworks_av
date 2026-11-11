@@ -100,6 +100,36 @@ std::optional<AudioPathType> playbackPathType(IAfThreadBase::type_t type) {
     return std::nullopt;
 }
 
+BitPerfectReason bitPerfectReasonOf(SinkCopyBlocker blocker) {
+    switch (blocker) {
+        case SinkCopyBlocker::SINK_PROCESSED_AFTER_MIX:
+        case SinkCopyBlocker::NO_AUDIBLE_TRACK:
+            return BitPerfectReason::MIXER_STAGE;
+        case SinkCopyBlocker::OTHER_TRACK_AUDIBLE:
+            return BitPerfectReason::MULTIPLE_TRACKS;
+        case SinkCopyBlocker::FORMAT_DIFFERS:
+            return BitPerfectReason::FORMAT_CONVERSION;
+        case SinkCopyBlocker::FLOAT_SAMPLES:
+            return BitPerfectReason::FLOAT_SAMPLES;
+        case SinkCopyBlocker::SAMPLE_RATE_DIFFERS:
+            return BitPerfectReason::RESAMPLING;
+        case SinkCopyBlocker::PLAYBACK_RATE_CHANGED:
+            return BitPerfectReason::TIME_STRETCH;
+        case SinkCopyBlocker::CHANNEL_MASK_DIFFERS:
+            return BitPerfectReason::CHANNEL_CONVERSION;
+        case SinkCopyBlocker::VOLUME_NOT_UNITY:
+            return BitPerfectReason::VOLUME_SCALING;
+        case SinkCopyBlocker::EFFECT_ENABLED:
+            return BitPerfectReason::EFFECTS;
+        case SinkCopyBlocker::EFFECT_ATTACHED:
+            return BitPerfectReason::EFFECT_ATTACHED;
+        case SinkCopyBlocker::MONO_AUDIO:
+            return BitPerfectReason::MONO_AUDIO;
+        case SinkCopyBlocker::BALANCE:
+            return BitPerfectReason::BALANCE;
+    }
+}
+
 }  // namespace
 
 AudioInformationService::AudioInformationService(const sp<AudioFlinger>& audioFlinger)
@@ -193,22 +223,22 @@ void AudioInformationService::describeTracks_l(IAfPlaybackThread* thread,
                                                AudioPathInfo* out) const {
     const uint32_t outputRate = thread->sampleRate();
     int32_t audibleTracks = 0;
-    bool audibleTrackResamples = false;
     for (const sp<IAfTrackBase>& trackBase : thread->getTracks_l()) {
         const sp<IAfTrack> track = trackBase->asIAfTrack();
         if (track == nullptr || !thread->isTrackActive_l(track)) {
             continue;
         }
         const bool resampling = track->sampleRate() != outputRate;
-        if (track->getFinalVolume() != 0.f) {
+        const bool audible = track->isAudible();
+        if (audible) {
             ++audibleTracks;
-            audibleTrackResamples |= resampling;
         }
         if (track->isExternalTrack()) {
             AudioSourceInfo source;
             source.format =
                     describeFormat(track->sampleRate(), track->format(), track->channelMask());
             source.resampling = resampling;
+            source.audible = audible;
             source.outputFlags = outputFlagNames(track->getOutputFlags());
             out->sources.push_back(std::move(source));
         }
@@ -216,17 +246,8 @@ void AudioInformationService::describeTracks_l(IAfPlaybackThread* thread,
     out->playing = !out->sources.empty();
     out->audibleTrackCount = audibleTracks;
     out->bitPerfect = thread->isStreamingBitPerfectly_l();
-    if (out->bitPerfect) {
-        return;
-    }
-    if (thread->hasMixer()) {
-        out->bitPerfectReasons.push_back(BitPerfectReason::MIXER_STAGE);
-    }
-    if (audibleTracks > 1) {
-        out->bitPerfectReasons.push_back(BitPerfectReason::MULTIPLE_TRACKS);
-    }
-    if (audibleTrackResamples) {
-        out->bitPerfectReasons.push_back(BitPerfectReason::RESAMPLING);
+    for (const SinkCopyBlocker blocker : thread->sinkCopyBlockers_l().values()) {
+        out->bitPerfectReasons.push_back(bitPerfectReasonOf(blocker));
     }
 }
 
