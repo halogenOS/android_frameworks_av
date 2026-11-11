@@ -1736,11 +1736,12 @@ public:
     bool isStreamingBitPerfectly_l() final REQUIRES(mutex()) { return mStreamingBitPerfectly; }
 
 protected:
-    // The track whose buffer the thread may copy into the sink buffer, or why it mixes.
-    using SinkCopyVerdict = base::expected<IAfTrack*, SinkCopyBlocker>;
+    // The track whose buffer the thread may copy into the sink buffer, or every condition that
+    // blocks the copy.
+    using SinkCopyVerdict = base::expected<IAfTrack*, SinkCopyBlockers>;
 
     // Picks among the tracks mixed in this cycle the one to copy into the sink buffer.
-    virtual SinkCopyVerdict checkSinkCopy_l(const std::vector<IAfTrack*>& mixedTracks)
+    virtual SinkCopyVerdict pickTrackToCopy_l(const std::vector<IAfTrack*>& mixedTracks)
             REQUIRES(mutex());
 
     // Called each cycle with the track copied into the sink buffer, or nullptr while mixing.
@@ -2058,6 +2059,12 @@ private:
 protected:
     void saveOutputTracks() final REQUIRES(mutex(), ThreadBase_ThreadLoop);
     void clearOutputTracks() final REQUIRES(mutex(), ThreadBase_ThreadLoop);
+
+    // The output tracks mix the sink buffer again on their threads.
+    SinkCopyVerdict pickTrackToCopy_l(const std::vector<IAfTrack*>& /* mixedTracks */) final
+            REQUIRES(mutex()) {
+        return base::unexpected(SinkCopyBlockers{SinkCopyBlocker::SINK_PROCESSED_AFTER_MIX});
+    }
 private:
 
                 uint32_t    mWaitTimeMs;
@@ -2103,6 +2110,12 @@ protected:
     void setHalLatencyMode_l() final REQUIRES(mutex());
 
     void threadLoop_exit() final REQUIRES(ThreadBase_ThreadLoop);
+
+    // The spatializer effect writes the sink buffer.
+    SinkCopyVerdict pickTrackToCopy_l(const std::vector<IAfTrack*>& /* mixedTracks */) final
+            REQUIRES(mutex()) {
+        return base::unexpected(SinkCopyBlockers{SinkCopyBlocker::SINK_PROCESSED_AFTER_MIX});
+    }
 
 private:
             // Do not request a specific mode by default
@@ -2608,7 +2621,7 @@ public:
             final EXCLUDES_ThreadBase_Mutex;
 
 protected:
-    SinkCopyVerdict checkSinkCopy_l(const std::vector<IAfTrack*>& mixedTracks) final
+    SinkCopyVerdict pickTrackToCopy_l(const std::vector<IAfTrack*>& mixedTracks) final
             REQUIRES(mutex());
     void onTrackCopiedToSink_l(IAfTrack* track) final REQUIRES(mutex(), ThreadBase_ThreadLoop);
 

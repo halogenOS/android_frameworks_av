@@ -6509,13 +6509,67 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
     return mixerStatus;
 }
 
-MixerThread::SinkCopyVerdict MixerThread::checkSinkCopy_l(
-        const std::vector<IAfTrack*>& /* mixedTracks */) {
-    return base::unexpected(SinkCopyBlocker::THREAD_TYPE_MIXES);
+// Whether an effect on one of the chains is enabled, and so processes the samples.
+static bool hasEnabledEffect(const std::vector<sp<IAfEffectChain>>& chains) {
+    for (const sp<IAfEffectChain>& chain : chains) {
+        for (size_t i = 0; i < chain->numberOfEffects(); ++i) {
+            if (const sp<IAfEffectModule> effect = chain->getEffectModule(i);
+                effect != nullptr && effect->isEnabled()) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+MixerThread::SinkCopyVerdict MixerThread::pickTrackToCopy_l(
+        const std::vector<IAfTrack*>& mixedTracks) {
+    IAfTrack* track = nullptr;
+    for (IAfTrack* const mixedTrack : mixedTracks) {
+        if (!mixedTrack->isAudible()) {
+            continue;
+        }
+        if (track != nullptr) {
+            return base::unexpected(SinkCopyBlockers{SinkCopyBlocker::OTHER_TRACK_AUDIBLE});
+        }
+        track = mixedTrack;
+    }
+    if (track == nullptr) {
+        return base::unexpected(SinkCopyBlockers{SinkCopyBlocker::NO_AUDIBLE_TRACK});
+    }
+    SinkCopyBlockers blockers;
+    // The fast mixer mixes the sink buffer with the fast tracks.
+    blockers.addIf(hasFastMixer(), SinkCopyBlocker::SINK_PROCESSED_AFTER_MIX);
+    const bool formatDiffers = track->format() != mFormat;
+    blockers.addIf(formatDiffers, SinkCopyBlocker::FORMAT_DIFFERS);
+    blockers.addIf(!formatDiffers && mFormat == AUDIO_FORMAT_PCM_FLOAT,
+                   SinkCopyBlocker::FLOAT_SAMPLES);
+    blockers.addIf(track->sampleRate() != mSampleRate, SinkCopyBlocker::SAMPLE_RATE_DIFFERS);
+    blockers.addIf(!isAudioPlaybackRateEqual(track->audioTrackServerProxy()->getPlaybackRate(),
+                                             AUDIO_PLAYBACK_RATE_DEFAULT),
+                   SinkCopyBlocker::PLAYBACK_RATE_CHANGED);
+    // Haptic channels widen the frames of the sink buffer beyond the frames of the track.
+    blockers.addIf(track->channelMask() != mChannelMask || mHapticChannelMask != AUDIO_CHANNEL_NONE,
+                   SinkCopyBlocker::CHANNEL_MASK_DIFFERS);
+    float volumeLeft;
+    float volumeRight;
+    track->getFinalVolume(&volumeLeft, &volumeRight);
+    blockers.addIf(volumeLeft != GAIN_FLOAT_UNITY || volumeRight != GAIN_FLOAT_UNITY,
+                   SinkCopyBlocker::VOLUME_NOT_UNITY);
+    const bool effectEnabled = hasEnabledEffect(mEffectChains);
+    blockers.addIf(effectEnabled, SinkCopyBlocker::EFFECT_ENABLED);
+    blockers.addIf(!effectEnabled && !mEffectChains.empty(), SinkCopyBlocker::EFFECT_ATTACHED);
+    // threadLoop() applies mono blend and balance to the mixer buffer that copying replaces.
+    blockers.addIf(mMasterMono.load(), SinkCopyBlocker::MONO_AUDIO);
+    blockers.addIf(mMasterBalance.load() != 0.f, SinkCopyBlocker::BALANCE);
+    if (!blockers.empty()) {
+        return base::unexpected(blockers);
+    }
+    return track;
 }
 
 void MixerThread::updateSinkCopy_l() {
-    const SinkCopyVerdict verdict = checkSinkCopy_l(mMixedTracks);
+    const SinkCopyVerdict verdict = pickTrackToCopy_l(mMixedTracks);
     mTrackIdPicked = verdict.ok() ? std::optional((*verdict)->id()) : std::nullopt;
     copyTrackToSink_l(mTrackIdPicked.has_value() && mTrackIdPicked == mTrackIdPickedByLastMix
                               ? *verdict
@@ -12040,7 +12094,7 @@ void BitPerfectThread::setTracksInternalMute(
     }
 }
 
-MixerThread::SinkCopyVerdict BitPerfectThread::checkSinkCopy_l(
+MixerThread::SinkCopyVerdict BitPerfectThread::pickTrackToCopy_l(
         const std::vector<IAfTrack*>& mixedTracks) {
     // Pick the bit-perfect track if all other tracks are muted
     IAfTrack* bitPerfectTrack = nullptr;
@@ -12049,15 +12103,15 @@ MixerThread::SinkCopyVerdict BitPerfectThread::checkSinkCopy_l(
             if (track->getInternalMute()) {
                 // There can only be one bit-perfect client active. If it is mute internally,
                 // there is no need to stream bit-perfectly.
-                return base::unexpected(SinkCopyBlocker::NO_AUDIBLE_TRACK);
+                return base::unexpected(SinkCopyBlockers{SinkCopyBlocker::NO_AUDIBLE_TRACK});
             }
             bitPerfectTrack = track;
         } else if (track->isAudible()) {
-            return base::unexpected(SinkCopyBlocker::OTHER_TRACK_AUDIBLE);
+            return base::unexpected(SinkCopyBlockers{SinkCopyBlocker::OTHER_TRACK_AUDIBLE});
         }
     }
     if (bitPerfectTrack == nullptr) {
-        return base::unexpected(SinkCopyBlocker::NO_AUDIBLE_TRACK);
+        return base::unexpected(SinkCopyBlockers{SinkCopyBlocker::NO_AUDIBLE_TRACK});
     }
     return bitPerfectTrack;
 }

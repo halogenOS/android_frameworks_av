@@ -38,7 +38,9 @@
 #include <utils/RefBase.h>
 #include <vibrator/ExternalVibration.h>
 
+#include <bitset>
 #include <chrono>
+#include <initializer_list>
 #include <optional>
 
 namespace com::android::media::permission {
@@ -462,9 +464,47 @@ public:
 // Why a mixer thread mixes the tracks on it instead of copying the buffer of one track into the
 // sink buffer unchanged.
 enum class SinkCopyBlocker {
-    THREAD_TYPE_MIXES,
+    // A stage after the mixer processes the sink buffer: a spatializer, a duplicating output or a
+    // fast mixer.
+    SINK_PROCESSED_AFTER_MIX,
     NO_AUDIBLE_TRACK,
     OTHER_TRACK_AUDIBLE,
+    FORMAT_DIFFERS,
+    // The mixer clamps float samples above +3 dB.
+    FLOAT_SAMPLES,
+    SAMPLE_RATE_DIFFERS,
+    // The track plays at a speed or pitch other than normal, which the mixer time-stretches.
+    PLAYBACK_RATE_CHANGED,
+    CHANNEL_MASK_DIFFERS,
+    VOLUME_NOT_UNITY,
+    EFFECT_ENABLED,
+    // An effect is attached and none is enabled.
+    EFFECT_ATTACHED,
+    MONO_AUDIO,
+    BALANCE,
+};
+
+// Every SinkCopyBlocker that applies to one cycle of a mixer thread.
+class SinkCopyBlockers {
+public:
+    SinkCopyBlockers() = default;
+    SinkCopyBlockers(std::initializer_list<SinkCopyBlocker> blockers) {
+        for (const SinkCopyBlocker blocker : blockers) {
+            addIf(true, blocker);
+        }
+    }
+
+    void addIf(bool applies, SinkCopyBlocker blocker) {
+        if (applies) {
+            mBits.set(static_cast<size_t>(blocker));
+        }
+    }
+
+    bool empty() const { return mBits.none(); }
+
+private:
+    // One bit per SinkCopyBlocker, set only through addIf. BALANCE is the last value.
+    std::bitset<static_cast<size_t>(SinkCopyBlocker::BALANCE) + 1> mBits;
 };
 
 class IAfPlaybackThread : public virtual IAfThreadBase {
