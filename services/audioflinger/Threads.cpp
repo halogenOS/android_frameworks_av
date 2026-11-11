@@ -5557,6 +5557,8 @@ void MixerThread::threadLoop_mix()
 {
     // mix buffers...
     mAudioMixer->process();
+    mHasDataCopiedToSinkBuffer = mTrackIdCopiedToSink.has_value();
+    mTrackIdPickedByLastMix = mTrackIdPicked;
     mCurrentWriteLength = mSinkBufferSize;
     // increase sleep time progressively when application underrun condition clears.
     // Only increase sleep time if the mixer is ready for two consecutive times to avoid
@@ -5573,6 +5575,8 @@ void MixerThread::threadLoop_mix()
 
 void MixerThread::threadLoop_sleepTime()
 {
+    // Set by the last mix, the flag would make threadLoop() skip the silenced mixer buffer.
+    mHasDataCopiedToSinkBuffer = false;
     // If no tracks are ready, sleep once for the duration of an output
     // buffer size, then write 0s to the output
     if (mSleepTimeUs == 0) {
@@ -5640,7 +5644,7 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
 
     mixer_state mixerStatus = MIXER_IDLE;
     // find out which tracks need to be processed
-    size_t mixedTracks = 0;
+    mMixedTracks.clear();
     size_t tracksWithEffect = 0;
     // counts only _active_ fast tracks
     size_t fastTracks = 0;
@@ -6028,7 +6032,7 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
         {
             ALOGVV("track(%d) s=%08x [OK] on thread %p", trackId, cblk->mServer, this);
 
-            mixedTracks++;
+            mMixedTracks.push_back(track);
 
             // track->mainBuffer() != mSinkBuffer and mMixerBuffer means
             // there is an effect chain connected to the track
@@ -6475,8 +6479,9 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
     // and track effects will accumulate into it
     // always clear sink buffer for spatializer output as the output of the spatializer
     // effect will be accumulated into it
-    if ((mBytesRemaining == 0) && (((mixedTracks != 0 && mixedTracks == tracksWithEffect) ||
-            (mixedTracks == 0 && fastTracks > 0)) || (mType == SPATIALIZER))) {
+    if ((mBytesRemaining == 0) &&
+        ((!mMixedTracks.empty() && mMixedTracks.size() == tracksWithEffect) ||
+         (mMixedTracks.empty() && fastTracks > 0) || (mType == SPATIALIZER))) {
         // FIXME as a performance optimization, should remember previous zero status
         if (mMixerBufferValid) {
             memset(mMixerBuffer, 0, mMixerBufferSize);
@@ -6494,12 +6499,44 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
         memset(mSinkBuffer, 0, mNormalFrameCount * mFrameSize);
     }
 
+    updateSinkCopy_l();
+
     // if any fast tracks, then status is ready
     mMixerStatusIgnoringFastTracks = mixerStatus;
     if (fastTracks > 0) {
         mixerStatus = MIXER_TRACKS_READY;
     }
     return mixerStatus;
+}
+
+MixerThread::SinkCopyVerdict MixerThread::checkSinkCopy_l(
+        const std::vector<IAfTrack*>& /* mixedTracks */) {
+    return base::unexpected(SinkCopyBlocker::THREAD_TYPE_MIXES);
+}
+
+void MixerThread::updateSinkCopy_l() {
+    const SinkCopyVerdict verdict = checkSinkCopy_l(mMixedTracks);
+    mTrackIdPicked = verdict.ok() ? std::optional((*verdict)->id()) : std::nullopt;
+    copyTrackToSink_l(mTrackIdPicked.has_value() && mTrackIdPicked == mTrackIdPickedByLastMix
+                              ? *verdict
+                              : nullptr);
+}
+
+void MixerThread::copyTrackToSink_l(IAfTrack* track) {
+    const std::optional<int> trackId = track != nullptr ? std::optional(track->id()) : std::nullopt;
+    if (mTrackIdCopiedToSink.has_value() && mTrackIdCopiedToSink != trackId &&
+        mAudioMixer->exists(*mTrackIdCopiedToSink)) {
+        mAudioMixer->setParameter(*mTrackIdCopiedToSink, AudioMixer::TRACK, AudioMixer::TEE_BUFFER,
+                                  nullptr);
+    }
+    if (trackId.has_value()) {
+        mAudioMixer->setParameter(*trackId, AudioMixer::TRACK, AudioMixer::TEE_BUFFER, mSinkBuffer);
+        mAudioMixer->setParameter(*trackId, AudioMixer::TRACK, AudioMixer::TEE_BUFFER_FRAME_COUNT,
+                                  (void*)(uintptr_t)mNormalFrameCount);
+    }
+    mTrackIdCopiedToSink = trackId;
+    mStreamingBitPerfectly = trackId.has_value();
+    onTrackCopiedToSink_l(track);
 }
 
 // trackCountForUid_l() must be called with ThreadBase::mutex() held
@@ -11978,43 +12015,18 @@ BitPerfectThread::BitPerfectThread(const sp<IAfThreadCallback> &afThreadCallback
         AudioStreamOut *output, audio_io_handle_t id, bool systemReady)
         : MixerThread(afThreadCallback, output, id, systemReady, BIT_PERFECT) {}
 
-PlaybackThread::mixer_state BitPerfectThread::prepareTracks_l(
-        std::vector<sp<IAfTrackBase>>* tracksToRemove) {
-    mixer_state result = MixerThread::prepareTracks_l(tracksToRemove);
-    // If there is only one active track and it is bit-perfect, enable tee buffer.
+void BitPerfectThread::onTrackCopiedToSink_l(IAfTrack* track) {
+    // The HAL applies the volume of the track copied unchanged into the sink buffer.
     float volumeLeft = 1.0f;
     float volumeRight = 1.0f;
-    if (sp<IAfTrack> bitPerfectTrack = getTrackToStreamBitPerfectly_l();
-        bitPerfectTrack != nullptr) {
-        const int trackId = bitPerfectTrack->id();
-        mAudioMixer->setParameter(
-                    trackId, AudioMixer::TRACK, AudioMixer::TEE_BUFFER, (void *)mSinkBuffer);
-        mAudioMixer->setParameter(
-                    trackId, AudioMixer::TRACK, AudioMixer::TEE_BUFFER_FRAME_COUNT,
-                    (void *)(uintptr_t)mNormalFrameCount);
-        bitPerfectTrack->getFinalVolume(&volumeLeft, &volumeRight);
-        mIsBitPerfect = true;
-    } else {
-        mIsBitPerfect = false;
-        // No need to copy bit-perfect data directly to sink buffer given there are multiple tracks
-        // active.
-        for (const auto& track : mActiveTracks) {
-            const int trackId = track->id();
-            mAudioMixer->setParameter(
-                        trackId, AudioMixer::TRACK, AudioMixer::TEE_BUFFER, nullptr);
-        }
+    if (track != nullptr) {
+        track->getFinalVolume(&volumeLeft, &volumeRight);
     }
     if (mVolumeLeft != volumeLeft || mVolumeRight != volumeRight) {
         mVolumeLeft = volumeLeft;
         mVolumeRight = volumeRight;
         setVolumeForOutput_l(volumeLeft, volumeRight);
     }
-    return result;
-}
-
-void BitPerfectThread::threadLoop_mix() {
-    MixerThread::threadLoop_mix();
-    mHasDataCopiedToSinkBuffer = mIsBitPerfect;
 }
 
 void BitPerfectThread::setTracksInternalMute(
@@ -12028,26 +12040,26 @@ void BitPerfectThread::setTracksInternalMute(
     }
 }
 
-sp<IAfTrack> BitPerfectThread::getTrackToStreamBitPerfectly_l() {
-    sp<IAfTrack> bitPerfectTrack = nullptr;
-    bool allOtherTracksMuted = true;
-    // Return the bit perfect track if all other tracks are muted
-    for (const auto& track : mActivePlaybackTracksView) {
+MixerThread::SinkCopyVerdict BitPerfectThread::checkSinkCopy_l(
+        const std::vector<IAfTrack*>& mixedTracks) {
+    // Pick the bit-perfect track if all other tracks are muted
+    IAfTrack* bitPerfectTrack = nullptr;
+    for (IAfTrack* const track : mixedTracks) {
         if (track->isBitPerfect()) {
             if (track->getInternalMute()) {
                 // There can only be one bit-perfect client active. If it is mute internally,
                 // there is no need to stream bit-perfectly.
-                break;
+                return base::unexpected(SinkCopyBlocker::NO_AUDIBLE_TRACK);
             }
             bitPerfectTrack = track;
-        } else if (track->getFinalVolume() != 0.f) {
-            allOtherTracksMuted = false;
-            if (bitPerfectTrack != nullptr) {
-                break;
-            }
+        } else if (track->isAudible()) {
+            return base::unexpected(SinkCopyBlocker::OTHER_TRACK_AUDIBLE);
         }
     }
-    return allOtherTracksMuted ? bitPerfectTrack : nullptr;
+    if (bitPerfectTrack == nullptr) {
+        return base::unexpected(SinkCopyBlocker::NO_AUDIBLE_TRACK);
+    }
+    return bitPerfectTrack;
 }
 
 } // namespace android

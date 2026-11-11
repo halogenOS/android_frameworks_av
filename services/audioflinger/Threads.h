@@ -22,6 +22,7 @@
 #include "IAfThread.h"
 #include "IAfTrack.h"
 
+#include <android-base/expected.h>
 #include <android-base/macros.h>  // DISALLOW_COPY_AND_ASSIGN
 #include <android/os/IPowerManager.h>
 #include <afutils/AudioWatchdog.h>
@@ -1731,7 +1732,21 @@ public:
     bool isTrackAllowed_l(
                                     audio_channel_mask_t channelMask, audio_format_t format,
             audio_session_t sessionId, uid_t uid) const final REQUIRES(mutex());
+
+    bool isStreamingBitPerfectly_l() final REQUIRES(mutex()) { return mStreamingBitPerfectly; }
+
 protected:
+    // The track whose buffer the thread may copy into the sink buffer, or why it mixes.
+    using SinkCopyVerdict = base::expected<IAfTrack*, SinkCopyBlocker>;
+
+    // Picks among the tracks mixed in this cycle the one to copy into the sink buffer.
+    virtual SinkCopyVerdict checkSinkCopy_l(const std::vector<IAfTrack*>& mixedTracks)
+            REQUIRES(mutex());
+
+    // Called each cycle with the track copied into the sink buffer, or nullptr while mixing.
+    virtual void onTrackCopiedToSink_l(IAfTrack* /* track */)
+            REQUIRES(mutex(), ThreadBase_ThreadLoop) {}
+
     mixer_state prepareTracks_l(std::vector<sp<IAfTrackBase>>* tracksToRemove) override
             REQUIRES(mutex(), ThreadBase_ThreadLoop);
     uint32_t idleSleepTimeUs() const final;
@@ -1774,6 +1789,19 @@ protected:
             std::atomic_bool mBluetoothLatencyModesEnabled;
 
 private:
+    void updateSinkCopy_l() REQUIRES(mutex(), ThreadBase_ThreadLoop);
+    void copyTrackToSink_l(IAfTrack* track) REQUIRES(mutex(), ThreadBase_ThreadLoop);
+
+    // A member, so that the next cycle reuses the capacity of the vector.
+    std::vector<IAfTrack*> mMixedTracks GUARDED_BY(ThreadBase_ThreadLoop);
+    // The track picked by this cycle and by the last cycle that mixed, by id. Copying starts when
+    // both are the same track, as the mixer has finished any volume ramp toward it then.
+    std::optional<int> mTrackIdPicked GUARDED_BY(ThreadBase_ThreadLoop);
+    std::optional<int> mTrackIdPickedByLastMix GUARDED_BY(ThreadBase_ThreadLoop);
+    std::optional<int> mTrackIdCopiedToSink GUARDED_BY(ThreadBase_ThreadLoop);
+    // The copy state for readers that lock mutex() outside the thread loop.
+    bool mStreamingBitPerfectly GUARDED_BY(mutex()) = false;
+
                 // one-time initialization, no locks required
                 sp<FastMixer>     mFastMixer;     // non-0 if there is also a fast mixer
                 sp<AudioWatchdog> mAudioWatchdog; // non-0 if there is an audio watchdog thread
@@ -2580,20 +2608,12 @@ public:
             final EXCLUDES_ThreadBase_Mutex;
 
 protected:
-    mixer_state prepareTracks_l(std::vector<sp<IAfTrackBase>>* tracksToRemove) final
-            REQUIRES(mutex(), ThreadBase_ThreadLoop);
-    void threadLoop_mix() final REQUIRES(ThreadBase_ThreadLoop);
-
-public:
-    bool isStreamingBitPerfectly_l() final REQUIRES(mutex()) {
-        return getTrackToStreamBitPerfectly_l() != nullptr;
-    }
+    SinkCopyVerdict checkSinkCopy_l(const std::vector<IAfTrack*>& mixedTracks) final
+            REQUIRES(mutex());
+    void onTrackCopiedToSink_l(IAfTrack* track) final REQUIRES(mutex(), ThreadBase_ThreadLoop);
 
 private:
-    sp<IAfTrack> getTrackToStreamBitPerfectly_l() REQUIRES(mutex());
-
     // These variables are only accessed on the threadLoop; hence need no mutex.
-    bool mIsBitPerfect GUARDED_BY(ThreadBase_ThreadLoop) = false;
     float mVolumeLeft GUARDED_BY(ThreadBase_ThreadLoop) = 0.f;
     float mVolumeRight GUARDED_BY(ThreadBase_ThreadLoop) = 0.f;
 };

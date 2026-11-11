@@ -459,6 +459,14 @@ public:
     virtual IAfThreadCallback* afThreadCallback() const = 0;
 };
 
+// Why a mixer thread mixes the tracks on it instead of copying the buffer of one track into the
+// sink buffer unchanged.
+enum class SinkCopyBlocker {
+    THREAD_TYPE_MIXES,
+    NO_AUDIBLE_TRACK,
+    OTHER_TRACK_AUDIBLE,
+};
+
 class IAfPlaybackThread : public virtual IAfThreadBase {
 public:
     static sp<IAfPlaybackThread> createBitPerfectThread(
