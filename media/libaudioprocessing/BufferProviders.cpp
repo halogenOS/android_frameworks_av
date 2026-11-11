@@ -764,5 +764,10 @@ void TeeBufferProvider::clearFramesCopied() {
     mFrameCopied = 0;
 }
 
+void TeeBufferProvider::clearFramesNotCopied() {
+    memset(mTeeBuffer + mFrameCopied * mInputFrameSize, 0,
+           (mTeeBufferFrameCount - mFrameCopied) * mInputFrameSize);
+}
+
 // ----------------------------------------------------------------------------
 } // namespace android

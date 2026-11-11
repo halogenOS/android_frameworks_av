@@ -100,6 +100,7 @@ private:
         status_t    prepareForTee();
         void        clearContractedBuffer();
         void        clearTeeFrameCopied();
+        void        clearTeeFramesNotCopied();
         bool        setPlaybackRate(const AudioPlaybackRate &playbackRate);
         void        reconfigureBufferProviders();
 

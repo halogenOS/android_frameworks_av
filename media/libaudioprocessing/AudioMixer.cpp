@@ -334,6 +334,12 @@ void AudioMixer::Track::clearTeeFrameCopied() {
     }
 }
 
+void AudioMixer::Track::clearTeeFramesNotCopied() {
+    if (mTeeBufferProvider.get() != nullptr) {
+        static_cast<TeeBufferProvider*>(mTeeBufferProvider.get())->clearFramesNotCopied();
+    }
+}
+
 void AudioMixer::Track::reconfigureBufferProviders()
 {
     // configure from upstream to downstream buffer providers.
@@ -648,6 +654,8 @@ void AudioMixer::postProcess()
             if (t->teeBuffer != nullptr && t->volumeRL == 0) {
                 // Need to mute tee
                 memset(t->teeBuffer, 0, t->mTeeBufferFrameCount * t->mInputFrameSize);
+            } else {
+                t->clearTeeFramesNotCopied();
             }
         }
     }

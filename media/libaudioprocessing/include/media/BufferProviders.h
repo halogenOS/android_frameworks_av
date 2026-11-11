@@ -298,6 +298,10 @@ public:
 
     void clearFramesCopied();
 
+    // Silences the frames of the tee buffer this cycle did not copy, as the mixer silences the
+    // rest of its output when a track buffer ends early.
+    void clearFramesNotCopied();
+
 protected:
     AudioBufferProvider *mTrackBufferProvider;
     uint8_t* mTeeBuffer;
