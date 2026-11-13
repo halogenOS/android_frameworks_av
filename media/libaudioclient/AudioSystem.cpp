@@ -73,6 +73,7 @@ dynamic_policy_callback AudioSystem::gDynPolicyCallback = NULL;
 record_config_callback AudioSystem::gRecordConfigCallback = NULL;
 routing_callback AudioSystem::gRoutingCallback = NULL;
 vol_range_init_req_callback AudioSystem::gVolRangeInitReqCallback = NULL;
+device_format_request_callback AudioSystem::gDeviceFormatRequestCallback = NULL;
 
 std::mutex AudioSystem::gApsCallbackMutex;
 std::mutex AudioSystem::gErrorCallbacksMutex;
@@ -979,6 +980,11 @@ status_t AudioSystem::AudioFlingerClient::removeSupportedLatencyModesCallback(
 /*static*/ void AudioSystem::setVolInitReqCallback(vol_range_init_req_callback cb) {
     std::lock_guard _l(gMutex);
     gVolRangeInitReqCallback = cb;
+}
+
+/*static*/ void AudioSystem::setDeviceFormatRequestCallback(device_format_request_callback cb) {
+    std::lock_guard _l(gMutex);
+    gDeviceFormatRequestCallback = cb;
 }
 
 
@@ -3231,6 +3237,24 @@ Status AudioSystem::AudioPolicyServiceClient::onVolumeRangeInitRequest() {
 
     if (cb != NULL) {
         cb();
+    }
+    return Status::ok();
+}
+
+Status AudioSystem::AudioPolicyServiceClient::onDeviceFormatRequested(
+        const AudioDevice& device, const AudioConfigBase& trackConfig) {
+    device_format_request_callback cb = NULL;
+    {
+        std::lock_guard _l(AudioSystem::gMutex);
+        cb = gDeviceFormatRequestCallback;
+    }
+
+    if (cb != NULL) {
+        AudioDeviceTypeAddr deviceLegacy = VALUE_OR_RETURN_BINDER_STATUS(
+                aidl2legacy_AudioDeviceTypeAddress(device));
+        audio_config_base_t trackConfigLegacy = VALUE_OR_RETURN_BINDER_STATUS(
+                aidl2legacy_AudioConfigBase_audio_config_base_t(trackConfig, false /*isInput*/));
+        cb(deviceLegacy, trackConfigLegacy);
     }
     return Status::ok();
 }

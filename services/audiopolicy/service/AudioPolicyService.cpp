@@ -582,6 +582,21 @@ void AudioPolicyService::doOnVolumeRangeInitRequest()
     }
 }
 
+void AudioPolicyService::onDeviceFormatRequested(const AudioDeviceTypeAddr& device,
+                                                 const audio_config_base_t& trackConfig)
+{
+    mOutputCommandThread->deviceFormatRequestedCommand(device, trackConfig);
+}
+
+void AudioPolicyService::doOnDeviceFormatRequested(const AudioDeviceTypeAddr& device,
+                                                   const audio_config_base_t& trackConfig)
+{
+    audio_utils::lock_guard _l(mNotificationClientsMutex);
+    for (size_t i = 0; i < mNotificationClients.size(); i++) {
+        mNotificationClients.valueAt(i)->onDeviceFormatRequested(device, trackConfig);
+    }
+}
+
 void AudioPolicyService::onCheckSpatializer()
 {
     audio_utils::lock_guard _l(mMutex);
@@ -829,6 +844,24 @@ void AudioPolicyService::NotificationClient::onVolumeRangeInitRequest()
 {
     if (mAudioPolicyServiceClient != 0 && isServiceUid(mUid)) {
         mAudioPolicyServiceClient->onVolumeRangeInitRequest();
+    }
+}
+
+void AudioPolicyService::NotificationClient::onDeviceFormatRequested(
+        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig)
+{
+    if (mAudioPolicyServiceClient != 0 && isServiceUid(mUid)) {
+        status_t status = [&]() -> status_t {
+            AudioDevice deviceAidl =
+                    VALUE_OR_RETURN_STATUS(legacy2aidl_AudioDeviceTypeAddress(device));
+            AudioConfigBase trackConfigAidl = VALUE_OR_RETURN_STATUS(
+                    legacy2aidl_audio_config_base_t_AudioConfigBase(
+                            trackConfig, false /*isInput*/));
+            return aidl_utils::statusTFromBinderStatus(
+                    mAudioPolicyServiceClient->onDeviceFormatRequested(deviceAidl,
+                                                                       trackConfigAidl));
+        }();
+        ALOGW_IF(status != OK, "onDeviceFormatRequested() failed: %d", status);
     }
 }
 
@@ -2101,6 +2134,19 @@ bool AudioPolicyService::AudioCommandThread::threadLoop()
                     ul.lock();
                     } break;
 
+                case DEVICE_FORMAT_REQUESTED: {
+                    DeviceFormatRequestedData *data =
+                            (DeviceFormatRequestedData *)command->mParam.get();
+                    ALOGV("AudioCommandThread() processing device format request");
+                    svc = mService.promote();
+                    if (svc == 0) {
+                        break;
+                    }
+                    ul.unlock();
+                    svc->doOnDeviceFormatRequested(data->mDevice, data->mTrackConfig);
+                    ul.lock();
+                    } break;
+
                 default:
                     ALOGW("AudioCommandThread() unknown command %d", command->mCommand);
                 }
@@ -2422,6 +2468,17 @@ void AudioPolicyService::AudioCommandThread::volRangeInitReqCommand()
 {
     auto command = sp<AudioCommand>::make(VOL_RANGE_INIT_REQUEST, false, nullptr);
     ALOGV("AudioCommandThread() adding volume range init request");
+    sendCommand(command);
+}
+
+void AudioPolicyService::AudioCommandThread::deviceFormatRequestedCommand(
+        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig)
+{
+    auto data = sp<DeviceFormatRequestedData>::make();
+    data->mDevice = device;
+    data->mTrackConfig = trackConfig;
+    auto command = sp<AudioCommand>::make(DEVICE_FORMAT_REQUESTED, false, data);
+    ALOGV("AudioCommandThread() adding device format request");
     sendCommand(command);
 }
 

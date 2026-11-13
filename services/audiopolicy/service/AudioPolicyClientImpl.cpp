@@ -303,6 +303,12 @@ void AudioPolicyService::AudioPolicyClient::onVolumeRangeInitRequest()
     mAudioPolicyService->onVolumeRangeInitRequest();
 }
 
+void AudioPolicyService::AudioPolicyClient::onDeviceFormatRequested(
+        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig)
+{
+    mAudioPolicyService->onDeviceFormatRequested(device, trackConfig);
+}
+
 audio_unique_id_t AudioPolicyService::AudioPolicyClient::newAudioUniqueId(audio_unique_id_use_t use)
 {
     return AudioSystem::newAudioUniqueId(use);

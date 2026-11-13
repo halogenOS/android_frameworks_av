@@ -708,6 +708,11 @@ public:
     // the volume ranges, and that they should be re-initialized
     virtual void onVolumeRangeInitRequest() = 0;
 
+    // Asks AudioService, which connects the output device, to switch the device to the format of
+    // the media track that plays alone on it.
+    virtual void onDeviceFormatRequested(const AudioDeviceTypeAddr& device,
+                                         const audio_config_base_t& trackConfig) = 0;
+
     // Used to notify the sound trigger module that an audio capture is about to
     // take place. This should typically result in any active recognition
     // sessions to be preempted on modules that do not support sound trigger

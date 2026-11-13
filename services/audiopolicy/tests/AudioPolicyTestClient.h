@@ -92,6 +92,8 @@ public:
                                         audio_source_t source __unused) override { }
     void onRoutingUpdated() override { }
     void onVolumeRangeInitRequest() override { }
+    void onDeviceFormatRequested(const AudioDeviceTypeAddr& device __unused,
+                                 const audio_config_base_t& trackConfig __unused) override { }
     void setEffectSuspended(int effectId __unused,
                             audio_session_t sessionId __unused,
                             bool suspended __unused) {}

@@ -55,6 +55,7 @@
 #include <system/audio_effects/effect_hapticgenerator.h>
 #include <utils/Log.h>
 
+#include "A2dpLoneTrackFollower.h"
 #include "AudioPolicyManager.h"
 #include "SpatializerHelper.h"
 #include "TypeConverter.h"
@@ -7193,6 +7194,7 @@ AudioPolicyManager::AudioPolicyManager(const sp<const AudioPolicyConfig>& config
     mMasterMono(false),
     mMusicEffectOutput(AUDIO_IO_HANDLE_NONE)
 {
+    mLoneTrackFollowers.add(std::make_unique<A2dpLoneTrackFollower>(mpClientInterface));
 }
 
 status_t AudioPolicyManager::initialize() {

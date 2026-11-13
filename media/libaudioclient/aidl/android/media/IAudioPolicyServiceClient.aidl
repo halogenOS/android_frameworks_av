@@ -19,6 +19,7 @@ package android.media;
 import android.media.EffectDescriptor;
 import android.media.RecordClientInfo;
 import android.media.audio.common.AudioConfigBase;
+import android.media.audio.common.AudioDevice;
 import android.media.audio.common.AudioSource;
 
 /**
@@ -49,4 +50,9 @@ oneway interface IAudioPolicyServiceClient {
      /** Notifies a request for volume index ranges to be reset after they were observed as invalid
       */
      void onVolumeRangeInitRequest();
+     /**
+      * Asks the client that connects the output device, such as a Bluetooth A2DP headset, to
+      * switch the device to the format of the media track that plays alone on it.
+      */
+     void onDeviceFormatRequested(in AudioDevice device, in AudioConfigBase trackConfig);
 }

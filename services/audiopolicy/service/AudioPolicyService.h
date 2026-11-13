@@ -453,6 +453,11 @@ public:
     void onVolumeRangeInitRequest();
     void doOnVolumeRangeInitRequest();
 
+    void onDeviceFormatRequested(const AudioDeviceTypeAddr& device,
+                                 const audio_config_base_t& trackConfig);
+    void doOnDeviceFormatRequested(const AudioDeviceTypeAddr& device,
+                                   const audio_config_base_t& trackConfig);
+
     /**
      * Spatializer SpatializerPolicyCallback implementation.
      * onCheckSpatializer() sends an event on mOutputCommandThread which executes
@@ -651,6 +656,7 @@ private:
             CHECK_SPATIALIZER_OUTPUT, // verify if spatializer effect should be created or moved
             UPDATE_ACTIVE_SPATIALIZER_TRACKS, // Update active track counts on spalializer output
             VOL_RANGE_INIT_REQUEST, // request to reset the volume range indices
+            DEVICE_FORMAT_REQUESTED, // ask AudioService to switch a device to a track format
         };
 
         AudioCommandThread (String8 name, const wp<AudioPolicyService>& service);
@@ -704,6 +710,9 @@ private:
                     void        checkSpatializerCommand();
                     void        updateActiveSpatializerTracksCommand();
                     void        volRangeInitReqCommand();
+                    void        deviceFormatRequestedCommand(
+                                                    const AudioDeviceTypeAddr& device,
+                                                    const audio_config_base_t& trackConfig);
 
                     nsecs_t     insertCommand_l(AudioCommand *command, int delayMs = 0);
     private:
@@ -822,6 +831,12 @@ private:
             std::vector<effect_descriptor_t> mEffects;
             audio_patch_handle_t mPatchHandle;
             audio_source_t mSource;
+        };
+
+        class DeviceFormatRequestedData : public AudioCommandData {
+        public:
+            AudioDeviceTypeAddr mDevice;
+            audio_config_base_t mTrackConfig;
         };
 
         class SetEffectSuspendedData : public AudioCommandData {
@@ -964,6 +979,9 @@ private:
 
         virtual void onVolumeRangeInitRequest();
 
+        void onDeviceFormatRequested(const AudioDeviceTypeAddr& device,
+                                     const audio_config_base_t& trackConfig) override;
+
         virtual audio_unique_id_t newAudioUniqueId(audio_unique_id_use_t use);
 
         void setSoundTriggerCaptureState(bool active) override;
@@ -1025,6 +1043,9 @@ private:
                                                     audio_source_t source);
                             void      onRoutingUpdated();
                             void      onVolumeRangeInitRequest();
+                            void      onDeviceFormatRequested(
+                                                    const AudioDeviceTypeAddr& device,
+                                                    const audio_config_base_t& trackConfig);
                             void      setAudioPortCallbacksEnabled(bool enabled);
                             void setAudioVolumeGroupCallbacksEnabled(bool enabled);
 

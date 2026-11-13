@@ -88,6 +88,8 @@ typedef void (*record_config_callback)(int event,
                                        audio_source_t source);
 typedef void (*routing_callback)();
 typedef void (*vol_range_init_req_callback)();
+typedef void (*device_format_request_callback)(const AudioDeviceTypeAddr& device,
+                                               const audio_config_base_t& trackConfig);
 
 class CaptureStateListenerImpl;
 class IAudioFlinger;
@@ -179,6 +181,7 @@ public:
     static void setRecordConfigCallback(record_config_callback);
     static void setRoutingCallback(routing_callback cb);
     static void setVolInitReqCallback(vol_range_init_req_callback cb);
+    static void setDeviceFormatRequestCallback(device_format_request_callback cb);
 
     // Sets the binder to use for accessing the AudioFlinger service. This enables the system server
     // to grant specific isolated processes access to the audio system. Currently used only for the
@@ -995,6 +998,9 @@ public:
                 media::audio::common::AudioSource source) override;
         binder::Status onRoutingUpdated();
         binder::Status onVolumeRangeInitRequest();
+        binder::Status onDeviceFormatRequested(
+                const media::audio::common::AudioDevice& device,
+                const media::audio::common::AudioConfigBase& trackConfig) override;
 
     private:
         mutable std::mutex mMutex;
@@ -1018,6 +1024,7 @@ public:
     static record_config_callback gRecordConfigCallback GUARDED_BY(gMutex);
     static routing_callback gRoutingCallback GUARDED_BY(gMutex);
     static vol_range_init_req_callback gVolRangeInitReqCallback GUARDED_BY(gMutex);
+    static device_format_request_callback gDeviceFormatRequestCallback GUARDED_BY(gMutex);
 
     [[clang::no_destroy]] static std::mutex gApsCallbackMutex;
     [[clang::no_destroy]] static std::mutex gErrorCallbacksMutex;
