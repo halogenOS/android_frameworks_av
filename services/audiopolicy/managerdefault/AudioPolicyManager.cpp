@@ -2598,6 +2598,7 @@ status_t AudioPolicyManager::startOutput(
             *volume = outputDesc->getVolumeAmpl(client->volumeSource());
             *muted = outputDesc->isMutedByGroup(client->volumeSource());
         }
+        mLoneTrackFollowers.onActiveTracksChanged(mOutputs, outputDesc);
     }
 
     return status;
@@ -2911,6 +2912,7 @@ status_t AudioPolicyManager::stopOutput(audio_port_handle_t portId)
 
     if (status == NO_ERROR ) {
         outputDesc->stop();
+        mLoneTrackFollowers.onActiveTracksChanged(mOutputs, outputDesc);
     } else {
         return status;
     }

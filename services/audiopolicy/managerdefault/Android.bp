@@ -18,6 +18,7 @@ cc_library_shared {
     srcs: [
         "AudioPolicyManager.cpp",
         "EngineLibrary.cpp",
+        "LoneTrackFollowers.cpp",
     ],
 
     export_include_dirs: ["."],

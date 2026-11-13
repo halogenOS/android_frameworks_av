@@ -51,6 +51,7 @@
 #include <PreferredMixerAttributesInfo.h>
 #include <SoundTriggerSession.h>
 #include "EngineLibrary.h"
+#include "LoneTrackFollowers.h"
 #include "TypeConverter.h"
 
 namespace android {
@@ -1165,6 +1166,8 @@ protected:
         std::map<audio_port_handle_t,
                  std::map<product_strategy_t,
                           sp<PreferredMixerAttributesInfo>>> mPreferredMixerAttrInfos;
+
+        LoneTrackFollowers mLoneTrackFollowers;
 
         // Support for Multi-Stream Decoder (MSD) module
         sp<DeviceDescriptor> getMsdAudioInDevice() const;
