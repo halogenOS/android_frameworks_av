@@ -213,13 +213,8 @@ Status AudioPolicyService::getDeviceConnectionState(const AudioDevice& deviceAid
 }
 
 Status AudioPolicyService::handleDeviceConfigChange(
-        const AudioDevice& deviceAidl,
-        const std::string& deviceNameAidl,
+        const android::media::audio::common::AudioPort& port,
         const AudioFormatDescription& encodedFormatAidl) {
-    audio_devices_t device;
-    std::string address;
-    RETURN_BINDER_STATUS_IF_ERROR(
-            aidl2legacy_AudioDevice_audio_device(deviceAidl, &device, &address));
     audio_format_t encodedFormat = VALUE_OR_RETURN_BINDER_STATUS(
             aidl2legacy_AudioFormatDescription_audio_format_t(encodedFormatAidl));
 
@@ -233,8 +228,7 @@ Status AudioPolicyService::handleDeviceConfigChange(
     ALOGV("handleDeviceConfigChange()");
     audio_utils::lock_guard _l(mMutex);
     AutoCallerClear acc;
-    status_t status =  mAudioPolicyManager->handleDeviceConfigChange(
-            device, address.c_str(), deviceNameAidl.c_str(), encodedFormat);
+    status_t status =  mAudioPolicyManager->handleDeviceConfigChange(port, encodedFormat);
 
     if (status == NO_ERROR) {
        maybeCheckSpatializer_l();

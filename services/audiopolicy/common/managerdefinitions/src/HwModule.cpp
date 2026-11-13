@@ -501,6 +501,7 @@ sp<DeviceDescriptor> HwModuleCollection::createDevice(const audio_devices_t type
             const auto &isoTypeDeviceForProfile =
                 profile->getSupportedDevices().getDevice(type, String8(), AUDIO_FORMAT_DEFAULT);
             device->importAudioPortAndPickAudioProfile(isoTypeDeviceForProfile, true /* force */);
+            device->setDeclaredAudioProfiles(isoTypeDeviceForProfile->getDeclaredAudioProfiles());
 
             ALOGV("%s: adding device %s to profile %s", __FUNCTION__,
                   device->toString().c_str(), profile->getTagName().c_str());

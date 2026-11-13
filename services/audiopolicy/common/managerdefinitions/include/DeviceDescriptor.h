@@ -65,6 +65,21 @@ public:
     void setDynamic() { mIsDynamic = true; }
     bool isDynamic() const { return mIsDynamic; }
 
+    /** Sets the profiles of the device as declared, to be restored by detach(). */
+    void setDeclaredAudioProfiles(const AudioProfileVector& profiles) {
+        mDeclaredProfiles = profiles;
+        setAudioProfiles(profiles);
+    }
+    const AudioProfileVector& getDeclaredAudioProfiles() const { return mDeclaredProfiles; }
+
+    /**
+     * Sets the profiles reported by the connected device, or the declared profiles when the
+     * connected device reports none.
+     */
+    void setConnectedAudioProfiles(const AudioProfileVector& profiles) {
+        setAudioProfiles(profiles.empty() ? mDeclaredProfiles : profiles);
+    }
+
     // PolicyAudioPortConfig
     virtual sp<PolicyAudioPort> getPolicyAudioPort() const {
         return static_cast<PolicyAudioPort*>(const_cast<DeviceDescriptor*>(this));
@@ -110,6 +125,7 @@ private:
     audio_format_t      mCurrentEncodedFormat;
     bool                mIsDynamic = false;
     std::string         mDeclaredAddress; // Original device address
+    AudioProfileVector  mDeclaredProfiles;
     std::optional<audio_config_base_t> mPreferredConfig;
     int mPreferredConfigUsedCount = 0;
 };

@@ -1201,28 +1201,14 @@ audio_policy_dev_state_t AudioSystem::getDeviceConnectionState(audio_devices_t d
     return result.value_or(AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE);
 }
 
-status_t AudioSystem::handleDeviceConfigChange(audio_devices_t device,
-                                               const char* device_address,
-                                               const char* device_name,
-                                               audio_format_t encodedFormat) {
+status_t AudioSystem::handleDeviceConfigChange(
+        const android::media::audio::common::AudioPort& port, audio_format_t encodedFormat) {
     const sp<IAudioPolicyService> aps = get_audio_policy_service();
-    const char* address = "";
-    const char* name = "";
 
     if (aps == nullptr) return AudioPolicyServiceTraits::getError();
 
-    if (device_address != NULL) {
-        address = device_address;
-    }
-    if (device_name != NULL) {
-        name = device_name;
-    }
-
-    AudioDevice deviceAidl = VALUE_OR_RETURN_STATUS(
-            legacy2aidl_audio_device_AudioDevice(device, address));
-
     return statusTFromBinderStatus(
-            aps->handleDeviceConfigChange(deviceAidl, name, VALUE_OR_RETURN_STATUS(
+            aps->handleDeviceConfigChange(port, VALUE_OR_RETURN_STATUS(
                     legacy2aidl_audio_format_t_AudioFormatDescription(encodedFormat))));
 }
 

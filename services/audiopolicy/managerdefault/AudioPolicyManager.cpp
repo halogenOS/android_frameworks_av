@@ -125,6 +125,21 @@ status_t AudioPolicyManager::broadcastDeviceConnectionState(const sp<DeviceDescr
     return status;
 }
 
+/**
+ * Replaces the profiles of an A2DP {@code device} by the profiles in {@code port}, which are the
+ * formats offered by the codec used by the headset. Without a profile in {@code port}, the device
+ * has the profiles from the configuration file. Other devices keep their profiles.
+ */
+static status_t setConnectedDeviceProfiles(const sp<DeviceDescriptor>& device,
+                                           const android::media::audio::common::AudioPort& port) {
+    if (!audio_is_a2dp_out_device(device->type())) {
+        return NO_ERROR;
+    }
+    device->setConnectedAudioProfiles(VALUE_OR_RETURN_STATUS(convertContainer<AudioProfileVector>(
+            port.profiles, aidl2legacy_AudioProfile_common, false /*isInput*/)));
+    return NO_ERROR;
+}
+
 status_t AudioPolicyManager::setDeviceConnectionStateInt(
         audio_policy_dev_state_t state, const android::media::audio::common::AudioPort& port,
         audio_format_t encodedFormat, bool deviceSwitch) {
@@ -148,6 +163,9 @@ status_t AudioPolicyManager::setDeviceConnectionStateInt(
         legacyPort =
                 VALUE_OR_RETURN_STATUS(aidl2legacy_AudioPort_audio_port_v7(portNameCut, isInput));
     }
+    if (!legacyPort.ok()) {
+        return legacyPort.error();
+    }
 
     // connect/disconnect only 1 device at a time
     if (!audio_is_output_device(legacyPort->ext.device.type) &&
@@ -162,6 +180,7 @@ status_t AudioPolicyManager::setDeviceConnectionStateInt(
     }
     if (state == AUDIO_POLICY_DEVICE_STATE_AVAILABLE) {
         device->setExtraAudioDescriptors(port.extraAudioDescriptors);
+        RETURN_STATUS_IF_ERROR(setConnectedDeviceProfiles(device, port));
     }
     return setDeviceConnectionStateInt(device, state, deviceSwitch);
 }
@@ -606,13 +625,18 @@ audio_policy_dev_state_t AudioPolicyManager::getDeviceConnectionState(audio_devi
             AUDIO_POLICY_DEVICE_STATE_AVAILABLE : AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE;
 }
 
-status_t AudioPolicyManager::handleDeviceConfigChange(audio_devices_t device,
-                                                      const char *device_address,
-                                                      const char *device_name,
-                                                      audio_format_t encodedFormat)
+status_t AudioPolicyManager::handleDeviceConfigChange(
+        const android::media::audio::common::AudioPort& port, audio_format_t encodedFormat)
 {
+    if (port.ext.getTag() != AudioPortExt::device) {
+        return BAD_VALUE;
+    }
+    audio_devices_t device;
+    std::string address;
+    RETURN_STATUS_IF_ERROR(aidl2legacy_AudioDevice_audio_device(
+            port.ext.get<AudioPortExt::device>().device, &device, &address));
     ALOGV("handleDeviceConfigChange(() device: 0x%X, address %s name %s encodedFormat: 0x%X",
-          device, device_address, device_name, encodedFormat);
+          device, address.c_str(), port.name.c_str(), encodedFormat);
 
     // connect/disconnect only 1 device at a time
     if (!audio_is_output_device(device) && !audio_is_input_device(device)) return BAD_VALUE;
@@ -645,12 +669,15 @@ status_t AudioPolicyManager::handleDeviceConfigChange(audio_devices_t device,
             int isReconfigSupported;
             repliedParameters.getInt(supportKey, isReconfigSupported);
             if (isReconfigSupported) {
+                RETURN_STATUS_IF_ERROR(setConnectedDeviceProfiles(devDesc, port));
                 const String8 key = isA2dp ? String8(AudioParameter::keyReconfigA2dp)
                         : String8(AudioParameter::keyReconfigLe);
                 AudioParameter param;
                 param.add(key, String8("true"));
                 mpClientInterface->setParameters(AUDIO_IO_HANDLE_NONE, param.toString());
                 devDesc->setEncodedFormat(encodedFormat);
+                nextAudioPortGeneration();
+                mpClientInterface->onAudioPortListUpdate();
                 return NO_ERROR;
             }
         }
@@ -683,19 +710,17 @@ status_t AudioPolicyManager::handleDeviceConfigChange(audio_devices_t device,
     }
     // Toggle the device state: UNAVAILABLE -> AVAILABLE
     // This will force reading again the device configuration
-    status_t status = setDeviceConnectionState(device,
-                                      AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE,
-                                      device_address, device_name,
-                                      devDesc->getEncodedFormat());
+    status_t status = setDeviceConnectionState(AUDIO_POLICY_DEVICE_STATE_UNAVAILABLE, port,
+                                               devDesc->getEncodedFormat(),
+                                               false /*deviceSwitch*/);
     if (status != NO_ERROR) {
         ALOGW("handleDeviceConfigChange() error disabling connection state: %d",
               status);
         return status;
     }
 
-    status = setDeviceConnectionState(device,
-                                      AUDIO_POLICY_DEVICE_STATE_AVAILABLE,
-                                      device_address, device_name, encodedFormat);
+    status = setDeviceConnectionState(AUDIO_POLICY_DEVICE_STATE_AVAILABLE, port, encodedFormat,
+                                      false /*deviceSwitch*/);
     if (status != NO_ERROR) {
         ALOGW("handleDeviceConfigChange() error enabling connection state: %d",
               status);

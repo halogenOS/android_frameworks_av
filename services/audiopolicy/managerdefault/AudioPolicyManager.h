@@ -106,10 +106,9 @@ public:
                 bool deviceSwitch);
         virtual audio_policy_dev_state_t getDeviceConnectionState(audio_devices_t device,
                                                                   const char *device_address);
-        virtual status_t handleDeviceConfigChange(audio_devices_t device,
-                                                  const char *device_address,
-                                                  const char *device_name,
-                                                  audio_format_t encodedFormat);
+        virtual status_t handleDeviceConfigChange(
+                const android::media::audio::common::AudioPort& port,
+                audio_format_t encodedFormat);
         virtual void setPhoneState(audio_mode_t state);
         virtual void setForceUse(audio_policy_force_use_t usage,
                                  audio_policy_forced_cfg_t config);

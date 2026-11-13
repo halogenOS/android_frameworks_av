@@ -79,8 +79,7 @@ interface IAudioPolicyService {
 
     AudioPolicyDeviceState getDeviceConnectionState(in AudioDevice device);
 
-    void handleDeviceConfigChange(in AudioDevice device,
-                                  @utf8InCpp String deviceName,
+    void handleDeviceConfigChange(in android.media.audio.common.AudioPort port,
                                   in AudioFormatDescription encodedFormat);
 
     void setPhoneState(AudioMode state, int /* uid_t */ uid);

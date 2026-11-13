@@ -582,7 +582,7 @@ std::variant<status_t, DevicePortTraits::Element> PolicySerializer::deserialize<
     // The audio profiles are in order of listed in audio policy configuration file.
     // Sort audio profiles accroding to the format.
     sortAudioProfiles(profiles);
-    deviceDesc->setAudioProfiles(profiles);
+    deviceDesc->setDeclaredAudioProfiles(profiles);
 
     // Deserialize AudioGain children
     status = deserializeCollection<AudioGainTraits>(cur, &deviceDesc->mGains, NULL);

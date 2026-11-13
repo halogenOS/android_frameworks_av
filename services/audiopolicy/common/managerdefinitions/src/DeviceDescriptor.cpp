@@ -74,6 +74,8 @@ void DeviceDescriptor::detach() {
     setAddress(mDeclaredAddress);
     // Device Port does not have a name unless provided by setDeviceConnectionState
     setName("");
+    // The profiles may have been overwritten on device connection
+    setAudioProfiles(mDeclaredProfiles);
 }
 
 template<typename T>
