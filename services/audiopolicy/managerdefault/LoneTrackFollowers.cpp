@@ -163,10 +163,10 @@ bool LoneTrackFollowers::mayMoveTrack(const sp<DeviceDescriptor>& device, audio_
 }
 
 LoneTrackFollower* LoneTrackFollowers::findFollower(audio_devices_t deviceType) const {
-    const auto it = std::find_if(mFollowers.begin(), mFollowers.end(),
-                                 [deviceType](const auto& follower) {
-                                     return follower->deviceTypes().count(deviceType) != 0;
-                                 });
+    const auto it =
+            std::find_if(mFollowers.begin(), mFollowers.end(), [deviceType](const auto& follower) {
+                return follower->deviceTypes().count(deviceType) != 0;
+            });
     return it == mFollowers.end() ? nullptr : it->get();
 }
 
@@ -174,4 +174,4 @@ LoneTrackFollower* LoneTrackFollowers::findFollower(const DeviceVector& devices)
     return devices.size() == 1 ? findFollower(devices[0]->type()) : nullptr;
 }
 
-} // namespace android
+}  // namespace android

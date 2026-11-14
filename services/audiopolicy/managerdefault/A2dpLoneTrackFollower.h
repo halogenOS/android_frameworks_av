@@ -16,7 +16,7 @@ namespace android {
  * that format.
  */
 class A2dpLoneTrackFollower : public LoneTrackFollower {
-public:
+  public:
     explicit A2dpLoneTrackFollower(AudioPolicyClientInterface* client) : mClient(client) {}
 
     const DeviceTypeSet& deviceTypes() const override { return getAudioDeviceOutAllA2dpSet(); }
@@ -26,8 +26,8 @@ public:
         mClient->onDeviceFormatRequested(device->getDeviceTypeAddr(), track->config());
     }
 
-private:
+  private:
     AudioPolicyClientInterface* const mClient;
 };
 
-} // namespace android
+}  // namespace android

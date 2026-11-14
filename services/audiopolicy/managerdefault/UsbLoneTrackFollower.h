@@ -20,7 +20,7 @@ namespace android {
  * again, and then gets that output at its own format.
  */
 class UsbLoneTrackFollower : public LoneTrackFollower {
-public:
+  public:
     explicit UsbLoneTrackFollower(LoneTrackOutputControl* outputControl)
         : mOutputControl(outputControl) {}
 

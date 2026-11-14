@@ -69,7 +69,7 @@ OutputForNewTrackHandlers(Handlers...) -> OutputForNewTrackHandlers<Handlers...>
 
 /** The calls into audio policy that a group of outputs makes. */
 class LoneTrackOutputControl {
-public:
+  public:
     virtual ~LoneTrackOutputControl() = default;
 
     /** Returns whether an app has set preferred mixer attributes for {@code device}. */
@@ -105,7 +105,7 @@ public:
  * it, so that the device plays the track unchanged.
  */
 class LoneTrackFollower {
-public:
+  public:
     virtual ~LoneTrackFollower() = default;
 
     /** The device types that this group of outputs handles. */
@@ -162,7 +162,7 @@ public:
  * outputs that handles that device.
  */
 class LoneTrackFollowers {
-public:
+  public:
     explicit LoneTrackFollowers(const LoneTrackOutputControl* outputControl)
         : mOutputControl(outputControl) {}
 
@@ -211,7 +211,7 @@ public:
      */
     bool playsMovedTrack(const sp<SwAudioOutputDescriptor>& output) const;
 
-private:
+  private:
     /** A media track of linear PCM that plays alone on a device, and the group that handles it. */
     struct LoneMediaTrack {
         LoneTrackFollower* follower;
@@ -243,4 +243,4 @@ private:
     std::set<audio_io_handle_t> mOutputsOfMovedTracks;
 };
 
-} // namespace android
+}  // namespace android
