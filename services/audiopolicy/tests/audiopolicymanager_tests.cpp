@@ -313,7 +313,8 @@ void AudioPolicyManagerTest::getOutputForAttr(
     AttributionSourceState attributionSource = createAttributionSourceState(uid);
     ASSERT_EQ(OK, mManager->getOutputForAttr(
                     &attr, output, session, &stream, attributionSource, &config, &flags,
-                    selectedDeviceIds, portId, {}, &outputType, &isSpatialized,
+                    false /*needsMixedOutput*/, selectedDeviceIds, portId, {}, &outputType,
+                    &isSpatialized,
                     isBitPerfect == nullptr ? &isBitPerfectInternal : isBitPerfect));
     ASSERT_NE(AUDIO_PORT_HANDLE_NONE, *portId);
     ASSERT_NE(AUDIO_IO_HANDLE_NONE, *output);
@@ -1573,8 +1574,8 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile,
             AttributionSourceState attributionSource = createAttributionSourceState(0);
             auto result = mManager->getOutputForAttr(
                     &mediaAttr, &output3, AUDIO_SESSION_NONE, &stream, attributionSource, &config,
-                    &mutuallyExclusiveFlags, &selectedDeviceIds, &portId3, {}, &outputType,
-                    &isSpatialized, &isBitPerfect);
+                    &mutuallyExclusiveFlags, false /*needsMixedOutput*/, &selectedDeviceIds,
+                    &portId3, {}, &outputType, &isSpatialized, &isBitPerfect);
             if (property_get_bool(systemProperty.c_str(), false /*default_value*/)) {
                 EXPECT_EQ(INVALID_OPERATION, result) << systemProperty
                         << " is true, should not be able to open output with flag "
@@ -2678,8 +2679,9 @@ TEST_P(AudioPolicyManagerTestMMapPlaybackRerouting, MmapPlaybackStreamMatchingLo
     ASSERT_EQ(INVALID_OPERATION,
               mManager->getOutputForAttr(&attr, &mOutput, AUDIO_SESSION_NONE, &mStream,
                                          createAttributionSourceState(testUid), &audioConfig,
-                                         &outputFlags, &mSelectedDeviceIds, &mPortId, {},
-                                         &mOutputType, &mIsSpatialized, &mIsBitPerfect));
+                                         &outputFlags, false /*needsMixedOutput*/,
+                                         &mSelectedDeviceIds, &mPortId, {}, &mOutputType,
+                                         &mIsSpatialized, &mIsBitPerfect));
 }
 
 TEST_P(AudioPolicyManagerTestMMapPlaybackRerouting,
@@ -2697,8 +2699,9 @@ TEST_P(AudioPolicyManagerTestMMapPlaybackRerouting,
     ASSERT_EQ(NO_ERROR,
               mManager->getOutputForAttr(&attr, &mOutput, AUDIO_SESSION_NONE, &mStream,
                                          createAttributionSourceState(testUid), &audioConfig,
-                                         &outputFlags, &mSelectedDeviceIds, &mPortId, {},
-                                         &mOutputType, &mIsSpatialized, &mIsBitPerfect));
+                                         &outputFlags, false /*needsMixedOutput*/,
+                                         &mSelectedDeviceIds, &mPortId, {}, &mOutputType,
+                                         &mIsSpatialized, &mIsBitPerfect));
 }
 
 TEST_F(AudioPolicyManagerTestMMapPlaybackRerouting,
@@ -2728,8 +2731,9 @@ TEST_F(AudioPolicyManagerTestMMapPlaybackRerouting,
     ASSERT_EQ(NO_ERROR,
               mManager->getOutputForAttr(&attr, &mOutput, AUDIO_SESSION_NONE, &mStream,
                                          createAttributionSourceState(testUid), &audioConfig,
-                                         &outputFlags, &mSelectedDeviceIds, &mPortId, {},
-                                         &mOutputType, &mIsSpatialized, &mIsBitPerfect));
+                                         &outputFlags, false /*needsMixedOutput*/,
+                                         &mSelectedDeviceIds, &mPortId, {}, &mOutputType,
+                                         &mIsSpatialized, &mIsBitPerfect));
     auto outputDesc = mManager->getOutputs().valueFor(mOutput);
     ASSERT_NE(nullptr, outputDesc);
     ASSERT_EQ(mmapDirectFlags, outputDesc->getFlags().output);
@@ -2743,8 +2747,9 @@ TEST_F(AudioPolicyManagerTestMMapPlaybackRerouting,
     ASSERT_EQ(NO_ERROR,
               mManager->getOutputForAttr(&attr, &mOutput, AUDIO_SESSION_NONE, &mStream,
                                          createAttributionSourceState(testUid), &audioConfig,
-                                         &outputFlags, &mSelectedDeviceIds, &mPortId, {},
-                                         &mOutputType, &mIsSpatialized, &mIsBitPerfect));
+                                         &outputFlags, false /*needsMixedOutput*/,
+                                         &mSelectedDeviceIds, &mPortId, {}, &mOutputType,
+                                         &mIsSpatialized, &mIsBitPerfect));
     ASSERT_EQ(usbDevicePort.id, mSelectedDeviceIds[0]);
     outputDesc = mManager->getOutputs().valueFor(mOutput);
     ASSERT_NE(nullptr, outputDesc);
@@ -2772,8 +2777,9 @@ TEST_F(AudioPolicyManagerTestMMapPlaybackRerouting,
     ASSERT_EQ(INVALID_OPERATION,
               mManager->getOutputForAttr(&attr, &mOutput, AUDIO_SESSION_NONE, &mStream,
                                          createAttributionSourceState(testUid), &audioConfig,
-                                         &outputFlags, &mSelectedDeviceIds, &mPortId, {},
-                                         &mOutputType, &mIsSpatialized, &mIsBitPerfect));
+                                         &outputFlags, false /*needsMixedOutput*/,
+                                         &mSelectedDeviceIds, &mPortId, {}, &mOutputType,
+                                         &mIsSpatialized, &mIsBitPerfect));
 }
 
 INSTANTIATE_TEST_SUITE_P(
@@ -4159,8 +4165,9 @@ TEST_F(AudioPolicyManagerPhoneTest, VibrationUsagesMapToTtsStrategy) {
         // This invokes the Engine to perform usage -> strategy -> stream mapping.
         ASSERT_EQ(OK, mManager->getOutputForAttr(&attr, &output, AUDIO_SESSION_NONE, &stream,
                                                  createAttributionSourceState(0), &config, &flags,
-                                                 &selectedDeviceIds, &portId, &secondaryOutputs,
-                                                 &outputType, &isSpatialized, &isBitPerfect))
+                                                 false /*needsMixedOutput*/, &selectedDeviceIds,
+                                                 &portId, &secondaryOutputs, &outputType,
+                                                 &isSpatialized, &isBitPerfect))
                 << "getOutputForAttr failed for usage: " << usage;
 
         // 3. Verify Mapping Correctness:
@@ -5474,8 +5481,9 @@ void AudioPolicyManagerTestBitPerfectBase::getBitPerfectOutput(status_t expected
     EXPECT_EQ(expected,
               mManager->getOutputForAttr(&sMediaAttr, &mBitPerfectOutput, AUDIO_SESSION_NONE,
                                          &stream, attributionSource, &config, &flags,
-                                         &mSelectedDeviceIds, &mBitPerfectPortId, {}, &outputType,
-                                         &isSpatialized, &isBitPerfect));
+                                         false /*needsMixedOutput*/, &mSelectedDeviceIds,
+                                         &mBitPerfectPortId, {}, &outputType, &isSpatialized,
+                                         &isBitPerfect));
 }
 
 class AudioPolicyManagerTestBitPerfect : public AudioPolicyManagerTestBitPerfectBase {

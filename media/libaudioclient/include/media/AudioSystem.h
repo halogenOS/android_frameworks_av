@@ -324,6 +324,7 @@ public:
      * @param[in|out] config the requested configuration client, the suggested configuration will
      *                       be returned if no proper output is found for requested configuration
      * @param[in] flags the requested output flag from client
+     * @param[in] needsMixedOutput true if the playback needs a mixed output
      * @param[in|out] selectedDeviceId the requested device id for playback, the actual device id
      *                                 for playback will be returned
      * @param[out] portId the generated port id to identify the client
@@ -339,6 +340,7 @@ public:
                                      const AttributionSourceState& attributionSource,
                                      audio_config_t *config,
                                      audio_output_flags_t flags,
+                                     bool needsMixedOutput,
                                      DeviceIdVector *selectedDeviceIds,
                                      audio_port_handle_t *portId,
                                      std::vector<audio_io_handle_t> *secondaryOutputs,

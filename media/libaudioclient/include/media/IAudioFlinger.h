@@ -87,6 +87,7 @@ public:
         uint32_t notificationsPerBuffer;
         float speed;
         sp<media::IAudioTrackCallback> audioTrackCallback;
+        bool needsMixedOutput;
 
         /* input/output */
         audio_output_flags_t flags;

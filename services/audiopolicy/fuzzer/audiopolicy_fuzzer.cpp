@@ -267,8 +267,8 @@ bool AudioPolicyManagerFuzzer::getOutputForAttr(
     attributionSource.uid = 0;
     attributionSource.token = sp<BBinder>::make();
     if (mManager->getOutputForAttr(&attr, output, AUDIO_SESSION_NONE, &stream, attributionSource,
-            &config, &flags, selectedDeviceIds, portId, {}, &outputType, &isSpatialized,
-            &isBitPerfect) != OK) {
+            &config, &flags, false /*needsMixedOutput*/, selectedDeviceIds, portId, {},
+            &outputType, &isSpatialized, &isBitPerfect) != OK) {
         return false;
     }
     if (*output == AUDIO_IO_HANDLE_NONE || *portId == AUDIO_PORT_HANDLE_NONE) {

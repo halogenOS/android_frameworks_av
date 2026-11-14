@@ -1677,6 +1677,7 @@ status_t AudioPolicyManager::getOutputForAttr(const audio_attributes_t *attr,
                                               const AttributionSourceState& attributionSource,
                                               audio_config_t *config,
                                               audio_output_flags_t *flags,
+                                              bool needsMixedOutput,
                                               DeviceIdVector *selectedDeviceIds,
                                               audio_port_handle_t *portId,
                                               std::vector<audio_io_handle_t> *secondaryOutputs,
@@ -1739,7 +1740,7 @@ status_t AudioPolicyManager::getOutputForAttr(const audio_attributes_t *attr,
                                   toVolumeSource(resultAttr, uid),
                                   *flags, isRequestedDeviceForExclusiveUse,
                                   std::move(weakSecondaryOutputDescs),
-                                  outputDesc->mPolicyMix, *isSpatialized);
+                                  outputDesc->mPolicyMix, *isSpatialized, needsMixedOutput);
     outputDesc->addClient(clientDesc);
 
     ALOGV("%s() returns output %d requestedPortIds %s selectedDeviceIds %s for port ID %d",

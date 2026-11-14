@@ -96,6 +96,7 @@ interface IAudioPolicyService {
                                               in AttributionSourceState attributionSource,
                                               in AudioConfig config,
                                               int /* Bitmask, indexed by AudioOutputFlags */ flags,
+                                              boolean needsMixedOutput,
                                               in int[] /* audio_port_handle_t */ selectedDeviceIds);
 
     StartOutputResponse startOutput(int /* audio_port_handle_t */ portId);

@@ -40,6 +40,11 @@ parcelable CreateTrackRequest {
     @utf8InCpp String opPackageName;
     /** Bitmask, indexed by AudioOutputFlags. */
     int flags;
+    /**
+     * Whether the track needs a mixed output, so that audio policy does not move it to a direct
+     * output at the format of the track.
+     */
+    boolean needsMixedOutput;
     long frameCount;
     long notificationFrameCount;
     /** Interpreted as audio_port_handle_t. */

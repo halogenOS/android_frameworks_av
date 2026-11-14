@@ -600,6 +600,7 @@ status_t AudioFlinger::openMmapStreamImpl(bool isOutput,
                                             &streamType, adjAttributionSource,
                                             &fullConfig,
                                             flags,
+                                            false /*needsMixedOutput*/,
                                             deviceIds, &portId, &secondaryOutputs,
                                             &isSpatialized,
                                             &isBitPerfect);
@@ -1091,8 +1092,8 @@ status_t AudioFlinger::createTrack(const media::CreateTrackRequest& _input,
     }
     lStatus = AudioSystem::getOutputForAttr(&localAttr, &output.outputId, sessionId, &streamType,
                                             adjAttributionSource, &input.config, input.flags,
-                                            &selectedDeviceIds, &portId, &secondaryOutputs,
-                                            &isSpatialized, &isBitPerfect);
+                                            input.needsMixedOutput, &selectedDeviceIds, &portId,
+                                            &secondaryOutputs, &isSpatialized, &isBitPerfect);
     output.selectedDeviceIds = selectedDeviceIds;
 
     if (lStatus != NO_ERROR || output.outputId == AUDIO_IO_HANDLE_NONE) {

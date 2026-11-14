@@ -1889,6 +1889,7 @@ status_t AudioTrack::createTrack_l()
                         max(mMaxRequiredSpeed, mPlaybackRate.mSpeed);
     }
     input.flags = mFlags;
+    input.needsMixedOutput = mNeedsMixedOutput;
     input.frameCount = mReqFrameCount;
     input.notificationFrameCount = mNotificationFramesReq;
     input.selectedDeviceId = mSelectedDeviceId;

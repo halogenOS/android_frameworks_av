@@ -1282,6 +1282,7 @@ status_t AudioSystem::getOutputForAttr(audio_attributes_t* attr,
                                        const AttributionSourceState& attributionSource,
                                        audio_config_t* config,
                                        audio_output_flags_t flags,
+                                       bool needsMixedOutput,
                                        DeviceIdVector* selectedDeviceIds,
                                        audio_port_handle_t* portId,
                                        std::vector<audio_io_handle_t>* secondaryOutputs,
@@ -1325,7 +1326,7 @@ status_t AudioSystem::getOutputForAttr(audio_attributes_t* attr,
 
     status_t status = statusTFromBinderStatus(
             aps->getOutputForAttr(attrAidl, sessionAidl, attributionSource, configAidl, flagsAidl,
-                                  selectedDeviceIdsAidl, &responseAidl));
+                                  needsMixedOutput, selectedDeviceIdsAidl, &responseAidl));
     if (status != NO_ERROR) {
         config->format = VALUE_OR_RETURN_STATUS(
                 aidl2legacy_AudioFormatDescription_audio_format_t(responseAidl.configBase.format));

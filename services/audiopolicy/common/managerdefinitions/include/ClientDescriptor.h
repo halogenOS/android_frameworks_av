@@ -126,12 +126,13 @@ public:
                           bool isPreferredDeviceForExclusiveUse,
                           std::vector<wp<SwAudioOutputDescriptor>> secondaryOutputs,
                           wp<AudioPolicyMix> primaryMix,
-                          bool isSpatialized) :
+                          bool isSpatialized,
+                          bool needsMixedOutput) :
         ClientDescriptor(portId, uid, sessionId, attributes, config, preferredDeviceId,
                          isPreferredDeviceForExclusiveUse),
         mStream(stream), mStrategy(strategy), mVolumeSource(volumeSource), mFlags(flags),
         mSecondaryOutputs(std::move(secondaryOutputs)), mPrimaryMix(primaryMix),
-        mIsSpatialized(isSpatialized) {}
+        mIsSpatialized(isSpatialized), mNeedsMixedOutput(needsMixedOutput) {}
     ~TrackClientDescriptor() override = default;
 
     using ClientDescriptor::dump;
@@ -208,6 +209,10 @@ public:
         return mIsSpatialized;
     }
 
+    bool needsMixedOutput() const {
+        return mNeedsMixedOutput;
+    }
+
     virtual sp<SourceClientDescriptor> asSourceClient() {
         return {};
     }
@@ -227,6 +232,7 @@ private:
     bool mIsInvalid = false;
     bool mInternalMute = false;
     const bool mIsSpatialized;
+    const bool mNeedsMixedOutput;
 };
 
 class RecordClientDescriptor: public ClientDescriptor

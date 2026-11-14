@@ -1453,6 +1453,7 @@ public:
                                                     // AUDIO_OUTPUT_FLAG_FAST.  mLock must be
                                                     // held to read or write those bits reliably.
     audio_output_flags_t    mOrigFlags;             // as specified in constructor or set(), const
+    bool                    mNeedsMixedOutput = false;
 
     bool                    mDoNotReconnect;
 
