@@ -1128,6 +1128,9 @@ status_t AudioTrack::setSampleRate(uint32_t rate)
     if (rate == mSampleRate) {
         return NO_ERROR;
     }
+    if (const status_t status = requireMixedOutput_l(__func__); status != NO_ERROR) {
+        return status;
+    }
     if (isOffloadedOrDirect_l() || (mFlags & AUDIO_OUTPUT_FLAG_FAST)
             || (mChannelMask & AUDIO_CHANNEL_HAPTIC_ALL)) {
         return INVALID_OPERATION;
@@ -1260,6 +1263,9 @@ status_t AudioTrack::setPlaybackRate(const AudioPlaybackRate &playbackRate)
     AutoMutex lock(mLock);
     if (isAudioPlaybackRateEqual(playbackRate, mPlaybackRate)) {
         return NO_ERROR;
+    }
+    if (const status_t status = requireMixedOutput_l(__func__); status != NO_ERROR) {
+        return status;
     }
     if (isAfTrackOffloadedOrDirect_l()) {
         AudioPlaybackRate servicePlaybackRate = playbackRate;
@@ -1457,7 +1463,7 @@ ssize_t AudioTrack::setStartThresholdInFrames(size_t startThresholdInFrames)
 
 status_t AudioTrack::setLoop(uint32_t loopStart, uint32_t loopEnd, int loopCount)
 {
-    if (mSharedBuffer == 0 || isOffloadedOrDirect()) {
+    if (mSharedBuffer == 0 || isOpenedAsOffloadedOrDirect()) {
         return INVALID_OPERATION;
     }
 
@@ -1496,7 +1502,7 @@ status_t AudioTrack::setMarkerPosition(uint32_t marker)
 {
     AutoMutex lock(mLock);
     // The only purpose of setting marker position is to get a callback
-    if (!mCallback.promote() || isOffloadedOrDirect_l()) {
+    if (!mCallback.promote() || isOpenedAsOffloadedOrDirect()) {
         return INVALID_OPERATION;
     }
 
@@ -1512,7 +1518,7 @@ status_t AudioTrack::setMarkerPosition(uint32_t marker)
 
 status_t AudioTrack::getMarkerPosition(uint32_t *marker) const
 {
-    if (isOffloadedOrDirect()) {
+    if (isOpenedAsOffloadedOrDirect()) {
         return INVALID_OPERATION;
     }
     if (marker == NULL) {
@@ -1529,7 +1535,7 @@ status_t AudioTrack::setPositionUpdatePeriod(uint32_t updatePeriod)
 {
     AutoMutex lock(mLock);
     // The only purpose of setting position update period is to get a callback
-    if (!mCallback.promote() || isOffloadedOrDirect_l()) {
+    if (!mCallback.promote() || isOpenedAsOffloadedOrDirect()) {
         return INVALID_OPERATION;
     }
 
@@ -1545,7 +1551,7 @@ status_t AudioTrack::setPositionUpdatePeriod(uint32_t updatePeriod)
 
 status_t AudioTrack::getPositionUpdatePeriod(uint32_t *updatePeriod) const
 {
-    if (isOffloadedOrDirect()) {
+    if (isOpenedAsOffloadedOrDirect()) {
         return INVALID_OPERATION;
     }
     if (updatePeriod == NULL) {
@@ -1560,7 +1566,7 @@ status_t AudioTrack::getPositionUpdatePeriod(uint32_t *updatePeriod) const
 
 status_t AudioTrack::setPosition(uint32_t position)
 {
-    if (mSharedBuffer == 0 || isOffloadedOrDirect()) {
+    if (mSharedBuffer == 0 || isOpenedAsOffloadedOrDirect()) {
         return INVALID_OPERATION;
     }
     if (position > mFrameCount) {
@@ -1647,7 +1653,7 @@ status_t AudioTrack::getBufferPosition(uint32_t *position)
 
 status_t AudioTrack::reload()
 {
-    if (mSharedBuffer == 0 || isOffloadedOrDirect()) {
+    if (mSharedBuffer == 0 || isOpenedAsOffloadedOrDirect()) {
         return INVALID_OPERATION;
     }
 
@@ -2432,13 +2438,13 @@ nsecs_t AudioTrack::processAudioBuffer()
         ~(CBLK_UNDERRUN | CBLK_LOOP_CYCLE | CBLK_LOOP_FINAL | CBLK_BUFFER_END), &mCblk->mFlags);
 
     const bool isOffloaded = isOffloaded_l();
-    const bool isOffloadedOrDirect = isOffloadedOrDirect_l();
+    const bool openedAsOffloadedOrDirect = isOpenedAsOffloadedOrDirect();
     // Check for track invalidation
     if (flags & CBLK_INVALID) {
         // for offloaded tracks restoreTrack_l() will just update the sequence and clear
         // AudioSystem cache. We should not exit here but after calling the callback so
         // that the upper layers can recreate the track
-        if (!isOffloadedOrDirect || (mSequence == mObservedSequence)) {
+        if (!openedAsOffloadedOrDirect || (mSequence == mObservedSequence)) {
             status_t status __unused = restoreTrack_l("processAudioBuffer");
             // FIXME unused status
             // after restoration, continue below to make sure that the loop and buffer events
@@ -2608,7 +2614,7 @@ nsecs_t AudioTrack::processAudioBuffer()
         mObservedSequence = sequence;
         callback->onNewIAudioTrack();
         // for offloaded tracks, just wait for the upper layers to recreate the track
-        if (isOffloadedOrDirect) {
+        if (openedAsOffloadedOrDirect) {
             return NS_INACTIVE;
         }
     }
@@ -2861,6 +2867,17 @@ nsecs_t AudioTrack::processAudioBuffer()
     return 0;
 }
 
+status_t AudioTrack::requireMixedOutput_l(const char* from) {
+    if (isOpenedAsOffloadedOrDirect()) {
+        return NO_ERROR;
+    }
+    mNeedsMixedOutput = true;
+    if (!isOffloadedOrDirect_l()) {
+        return NO_ERROR;
+    }
+    return restoreTrack_l(from, true /* forceRestore */);
+}
+
 status_t AudioTrack::restoreTrack_l(const char *from, bool forceRestore)
 {
     status_t result = NO_ERROR;  // logged: make sure to set this before returning.
@@ -2883,8 +2900,7 @@ status_t AudioTrack::restoreTrack_l(const char *from, bool forceRestore)
             __func__, mPortId, isOffloadedOrDirect_l() ? "Offloaded or Direct" : "PCM", from);
     ++mSequence;
 
-    if (!forceRestore &&
-        (isOffloadedOrDirect_l() || mDoNotReconnect)) {
+    if (!forceRestore && (isOpenedAsOffloadedOrDirect() || mDoNotReconnect)) {
         // FIXME re-creation of offloaded and direct tracks is not yet implemented;
         // Disabled since (1) timestamp correction is not implemented for non-PCM and
         // (2) We pre-empt existing direct tracks on resource constraint, so these tracks
@@ -3102,8 +3118,8 @@ VolumeShaper::Status AudioTrack::applyVolumeShaper(
         }
     } else {
         // warn only if not an expected restore failure.
-        ALOGW_IF(!((isOffloadedOrDirect_l() || mDoNotReconnect) && status == DEAD_OBJECT),
-                "%s(%d): applyVolumeShaper failed: %d", __func__, mPortId, status);
+        ALOGW_IF(!((isOpenedAsOffloadedOrDirect() || mDoNotReconnect) && status == DEAD_OBJECT),
+                 "%s(%d): applyVolumeShaper failed: %d", __func__, mPortId, status);
     }
     return status;
 }
@@ -3150,7 +3166,7 @@ status_t AudioTrack::getTimestamp_l(ExtendedTimestamp *timestamp)
         }
     }
     // check for offloaded/direct here in case restoring somehow changed those flags.
-    if (isOffloadedOrDirect_l()) {
+    if (isOpenedAsOffloadedOrDirect()) {
         return INVALID_OPERATION; // not supported
     }
     status_t status = mProxy->getTimestamp(timestamp);

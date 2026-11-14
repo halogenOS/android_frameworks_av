@@ -795,6 +795,10 @@ protected:
         // close an output and its companion duplicating output.
         void closeOutput(audio_io_handle_t output);
 
+        // Closes every output that {@code matches}, which invalidates the tracks on them.
+        void closeOutputsWhere(
+                const std::function<bool(const sp<SwAudioOutputDescriptor>&)>& matches);
+
         // close an input.
         void closeInput(audio_io_handle_t input);
 
@@ -1168,7 +1172,7 @@ protected:
                  std::map<product_strategy_t,
                           sp<PreferredMixerAttributesInfo>>> mPreferredMixerAttrInfos;
 
-        LoneTrackFollowers mLoneTrackFollowers;
+        LoneTrackFollowers mLoneTrackFollowers{this};
 
         // Support for Multi-Stream Decoder (MSD) module
         sp<DeviceDescriptor> getMsdAudioInDevice() const;
@@ -1243,12 +1247,24 @@ private:
                 uid_t uid,
                 audio_config_t *config,
                 audio_output_flags_t *flags,
+                bool needsMixedOutput,
                 DeviceIdVector *selectedDeviceIds,
                 bool *isRequestedDeviceForExclusiveUse,
                 std::vector<sp<AudioPolicyMix>> *secondaryMixes,
                 output_type_t *outputType,
                 bool *isSpatialized,
                 bool *isBitPerfect);
+        /**
+         * Places a new track of {@code session} and {@code config} on {@code devices} where
+         * {@code outputForNewTrack} says. {@code pickOutput} picks an output with the flags given
+         * to it, and sets {@code output} and {@code flags}, as it did first with
+         * {@code clientFlags}.
+         */
+        void placeNewTrack(const OutputForNewTrack& outputForNewTrack, const DeviceVector& devices,
+                           audio_session_t session, const audio_config_base_t& config,
+                           audio_output_flags_t clientFlags,
+                           const std::function<void(audio_output_flags_t)>& pickOutput,
+                           audio_io_handle_t* output, audio_output_flags_t* flags);
         // internal method to return the output handle for the given device and format
         audio_io_handle_t getOutputForDevices(
                 const DeviceVector &devices,
@@ -1522,22 +1538,16 @@ private:
                 audio_output_flags_t flags,
                 const char* caller);
 
-        /**
-         * Stops {@code client}, which is starting on {@code outputDesc}, and reopens
-         * {@code outputDesc} as reopenOutput does, so that the client can start again on the
-         * reopened output.
-         */
-        sp<SwAudioOutputDescriptor> reopenOutputForStartingClient(
-                const sp<SwAudioOutputDescriptor>& outputDesc,
-                const sp<TrackClientDescriptor>& client, const audio_config_t* config,
-                audio_output_flags_t flags, const char* caller);
-
         bool hasPreferredMixerAttributes(const sp<DeviceDescriptor>& device) const override;
+
+        bool hasHapticGenerator(audio_session_t session) const override;
 
         sp<SwAudioOutputDescriptor> reopenOutputForLoneTrack(
                 const sp<SwAudioOutputDescriptor>& output,
-                const sp<TrackClientDescriptor>& track,
                 const audio_config_base_t& config) override;
+
+        bool canMoveTrackToDirectOutput(const DeviceVector& devices, audio_session_t session,
+                                        const audio_config_base_t& config) const override;
 
         void reopenOutputsWithDevices(
                 const std::map<audio_io_handle_t, DeviceVector>& outputsToReopen);

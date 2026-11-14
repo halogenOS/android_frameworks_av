@@ -57,6 +57,10 @@ public:
 
     bool isMusicEffect() const { return mIsMusicEffect; }
 
+    bool processesAudio() const {
+        return (mDesc.flags & EFFECT_FLAG_NO_PROCESS_MASK) != EFFECT_FLAG_NO_PROCESS;
+    }
+
 private:
     bool mIsMusicEffect;
 };

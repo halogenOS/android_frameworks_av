@@ -7,6 +7,8 @@
 
 #include <memory>
 #include <optional>
+#include <set>
+#include <variant>
 #include <vector>
 
 #include <AudioOutputDescriptor.h>
@@ -17,7 +19,55 @@
 
 namespace android {
 
-/** The calls into audio policy that a group of outputs makes to reopen an output. */
+/** A track that a client creates, and the output that audio policy picks for it. */
+struct NewTrackRequest {
+    audio_session_t session;
+    audio_usage_t usage;
+    audio_config_base_t config;
+    /** The output flags that the client asks for. */
+    audio_output_flags_t flags;
+    /** Whether the track needs a mixed output. A track needs one after the app changes its rate. */
+    bool needsMixedOutput;
+    /** Whether audio policy spatializes the track for {@link #flags}. */
+    bool isSpatialized;
+    /**
+     * The output that audio policy picks for {@link #flags}, or null where it finds none. A
+     * follower gets only requests with a mixed output.
+     */
+    sp<SwAudioOutputDescriptor> output;
+};
+
+/** The new track plays on the output picked for it in its request. */
+struct KeepPickedOutput {};
+
+/** The new track plays on {@link #output}, opened by a group at the format of the track. */
+struct PlayOnOutput {
+    sp<SwAudioOutputDescriptor> output;
+};
+
+/** Audio policy picks the output for the new track again, with {@link #flags}. */
+struct PickWithFlags {
+    audio_output_flags_t flags;
+};
+
+/**
+ * Audio policy picks the output for the new track again with the flags of the client, because a
+ * group closed an output that audio policy can have picked first.
+ */
+struct PickAgain {};
+
+/** Where audio policy plays a new track after a group of outputs prepares outputs for it. */
+using OutputForNewTrack = std::variant<KeepPickedOutput, PlayOnOutput, PickWithFlags, PickAgain>;
+
+/** One handler for each alternative of OutputForNewTrack, for std::visit. */
+template <typename... Handlers>
+struct OutputForNewTrackHandlers : Handlers... {
+    using Handlers::operator()...;
+};
+template <typename... Handlers>
+OutputForNewTrackHandlers(Handlers...) -> OutputForNewTrackHandlers<Handlers...>;
+
+/** The calls into audio policy that a group of outputs makes. */
 class LoneTrackOutputControl {
 public:
     virtual ~LoneTrackOutputControl() = default;
@@ -26,13 +76,28 @@ public:
     virtual bool hasPreferredMixerAttributes(const sp<DeviceDescriptor>& device) const = 0;
 
     /**
-     * Stops {@code track}, which is starting on {@code output}, and reopens {@code output} at
-     * {@code config}, or at the default format where the HAL fails to open {@code config}.
-     * Returns the reopened output, or null where the HAL opens neither.
+     * Returns whether {@code session} has a haptic generator effect. Audio policy plays the
+     * tracks of such a session on the output of that effect.
+     */
+    virtual bool hasHapticGenerator(audio_session_t session) const = 0;
+
+    /**
+     * Reopens {@code output} at {@code config}, or at the default format where the HAL fails to
+     * open {@code config}. Closing {@code output} invalidates the tracks on it. Returns the
+     * reopened output, or null where the HAL opens neither.
      */
     virtual sp<SwAudioOutputDescriptor> reopenOutputForLoneTrack(
-            const sp<SwAudioOutputDescriptor>& output, const sp<TrackClientDescriptor>& track,
-            const audio_config_base_t& config) = 0;
+            const sp<SwAudioOutputDescriptor>& output, const audio_config_base_t& config) = 0;
+
+    /**
+     * Returns whether a track of {@code session} and {@code config} sounds the same on a direct
+     * output for {@code devices} as on a mixed output. That needs a direct output profile
+     * reported by the HAL for {@code devices} that lists {@code config} and that another session
+     * does not use, mono audio turned off, and an output mix and {@code session} without effects
+     * that process audio.
+     */
+    virtual bool canMoveTrackToDirectOutput(const DeviceVector& devices, audio_session_t session,
+                                            const audio_config_base_t& config) const = 0;
 };
 
 /**
@@ -55,16 +120,41 @@ public:
                         const sp<TrackClientDescriptor>& /*track*/) {}
 
     /**
-     * Reopens {@code output} at the format of {@code track} where the device of {@code output}
-     * takes that format. Called when {@code track}, a media track of linear PCM, starts on
-     * {@code output} as the only track playing on its device, before {@link #follow}. Returns
-     * whether {@code output} was closed for that, so that {@code track} starts again on the
-     * reopened output.
+     * Returns whether {@code track} moves to an output that plays the format of {@code track},
+     * where the device attached to {@code output} supports that format. Called when
+     * {@code track}, a media track of linear PCM that a group may move, has started on
+     * {@code output}, one of {@code outputs}, as the only track playing on the device attached to
+     * {@code output}, before {@link #follow}. Audio policy then invalidates {@code track}, and the
+     * client creates it again, which calls {@link #prepareOutputForNewTrack} with the session and
+     * format of {@code track}.
      */
-    virtual bool reopenForStartingTrack(const sp<SwAudioOutputDescriptor>& /*output*/,
-                                        const sp<TrackClientDescriptor>& /*track*/) {
+    virtual bool switchStartingTrackToItsFormat(const SwAudioOutputCollection& /*outputs*/,
+                                                const sp<SwAudioOutputDescriptor>& /*output*/,
+                                                const sp<TrackClientDescriptor>& /*track*/) {
         return false;
     }
+
+    /**
+     * Prepares {@code outputs} for {@code track}, a new track on {@code device}, and returns
+     * where audio policy plays {@code track}. Called for a media track of linear PCM that a group
+     * may move, on a mixed output, while only tracks of its session play on {@code device}.
+     */
+    virtual OutputForNewTrack prepareOutputForNewTrack(const SwAudioOutputCollection& /*outputs*/,
+                                                       const sp<DeviceDescriptor>& /*device*/,
+                                                       const NewTrackRequest& /*track*/) {
+        return {};
+    }
+
+    /**
+     * Called when audio policy fails to open an output with the flags returned by
+     * {@link #prepareOutputForNewTrack} for a new track of {@code config} on {@code device}, and
+     * opens the output chosen for the flags requested by the client.
+     */
+    virtual void onOutputFlagsRefused(const sp<DeviceDescriptor>& /*device*/,
+                                      const audio_config_base_t& /*config*/) {}
+
+    /** Called when audio policy closes {@code output}. */
+    virtual void onOutputClosed(audio_io_handle_t /*output*/) {}
 };
 
 /**
@@ -73,13 +163,16 @@ public:
  */
 class LoneTrackFollowers {
 public:
+    explicit LoneTrackFollowers(const LoneTrackOutputControl* outputControl)
+        : mOutputControl(outputControl) {}
+
     /** Adds a group of outputs. A device type belongs to one group at most. */
     void add(std::unique_ptr<LoneTrackFollower> follower);
 
     /**
      * Called once a track started on {@code output}, one of {@code outputs}. Returns whether
-     * {@code output} was reopened at the format of that track, which then starts again on the
-     * reopened output.
+     * that track moves to an output that plays its format, which needs the track invalidated so
+     * that the client creates it again. Only a track that {@link #mayMoveTrack} accepts moves.
      */
     bool onTrackStarted(const SwAudioOutputCollection& outputs,
                         const sp<SwAudioOutputDescriptor>& output) const;
@@ -87,6 +180,36 @@ public:
     /** Called once a track stopped on {@code output}, one of {@code outputs}. */
     void onTrackStopped(const SwAudioOutputCollection& outputs,
                         const sp<SwAudioOutputDescriptor>& output) const;
+
+    /**
+     * Prepares {@code outputs} for {@code track}, a new track on {@code devices}, and returns
+     * where audio policy plays {@code track}. A track for which audio policy picks no output or a
+     * direct output uses that pick.
+     */
+    OutputForNewTrack prepareOutputForNewTrack(const SwAudioOutputCollection& outputs,
+                                               const DeviceVector& devices,
+                                               const NewTrackRequest& track) const;
+
+    /**
+     * Called when audio policy fails to open an output with the flags returned by
+     * {@link #prepareOutputForNewTrack} for a new track of {@code config} on {@code devices}.
+     */
+    void onOutputFlagsRefused(const DeviceVector& devices, const audio_config_base_t& config) const;
+
+    /**
+     * Called when audio policy picks {@code output} with the flags returned by
+     * {@link #prepareOutputForNewTrack}, where they differ from the flags of the client.
+     */
+    void onOutputPickedForMovedTrack(audio_io_handle_t output);
+
+    /** Called when audio policy closes {@code output}. */
+    void onOutputClosed(audio_io_handle_t output);
+
+    /**
+     * Whether {@code output} plays a track that a group moved there. Closing such an output
+     * restarts the track on a mixed output, where mono audio and effects of the output mix apply.
+     */
+    bool playsMovedTrack(const sp<SwAudioOutputDescriptor>& output) const;
 
 private:
     /** A media track of linear PCM that plays alone on a device, and the group that handles it. */
@@ -100,9 +223,24 @@ private:
             const SwAudioOutputCollection& outputs,
             const sp<SwAudioOutputDescriptor>& output) const;
 
+    /**
+     * Whether a group may move a track of {@code session} on {@code device} that asks for
+     * {@code flags}: the track asks for the default mixed output and is not spatialized, an app
+     * has not set preferred mixer attributes for {@code device}, and {@code session} does not
+     * have a haptic generator effect.
+     */
+    bool mayMoveTrack(const sp<DeviceDescriptor>& device, audio_session_t session,
+                      audio_output_flags_t flags, bool isSpatialized) const;
+
     LoneTrackFollower* findFollower(audio_devices_t deviceType) const;
 
+    /** The group that handles {@code devices}, or null unless {@code devices} is one device. */
+    LoneTrackFollower* findFollower(const DeviceVector& devices) const;
+
+    const LoneTrackOutputControl* const mOutputControl;
     std::vector<std::unique_ptr<LoneTrackFollower>> mFollowers;
+    /** The open outputs picked for tracks with the flags returned by a group. */
+    std::set<audio_io_handle_t> mOutputsOfMovedTracks;
 };
 
 } // namespace android

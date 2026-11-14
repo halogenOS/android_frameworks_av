@@ -16,11 +16,15 @@ namespace android {
 
 namespace {
 
-/** Whether {@code client} is a media track with a set sample rate and a linear PCM format. */
-bool isMediaTrackOfKnownPcmFormat(const sp<TrackClientDescriptor>& client) {
-    const audio_config_base_t config = client->config();
-    return client->attributes().usage == AUDIO_USAGE_MEDIA && audio_is_linear_pcm(config.format)
-            && config.sample_rate != 0;
+/** Whether {@code flags} asks for the default mixed output, with or without deep buffer. */
+bool asksForDefaultMixedOutput(audio_output_flags_t flags) {
+    return (flags & ~AUDIO_OUTPUT_FLAG_DEEP_BUFFER) == AUDIO_OUTPUT_FLAG_NONE;
+}
+
+/** Whether a track of {@code usage} and {@code config} is media of linear PCM at a set rate. */
+bool isMediaOfKnownPcmFormat(audio_usage_t usage, const audio_config_base_t& config) {
+    return usage == AUDIO_USAGE_MEDIA && audio_is_linear_pcm(config.format) &&
+           config.sample_rate != 0;
 }
 
 /**
@@ -45,7 +49,26 @@ sp<TrackClientDescriptor> findLoneTrack(const SwAudioOutputCollection& outputs,
     return loneTrack;
 }
 
-} // namespace
+/**
+ * Whether a track of a session other than {@code session} plays on the outputs routed to
+ * {@code device}.
+ */
+bool isTrackOfOtherSessionActive(const SwAudioOutputCollection& outputs,
+                                 const sp<DeviceDescriptor>& device, audio_session_t session) {
+    for (size_t i = 0; i < outputs.size(); i++) {
+        const sp<SwAudioOutputDescriptor>& output = outputs.valueAt(i);
+        if (output->devices().contains(device) &&
+            std::any_of(output->getActiveClients().begin(), output->getActiveClients().end(),
+                        [session](const sp<TrackClientDescriptor>& client) {
+                            return client->session() != session;
+                        })) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
 
 void LoneTrackFollowers::add(std::unique_ptr<LoneTrackFollower> follower) {
     for (audio_devices_t deviceType : follower->deviceTypes()) {
@@ -62,7 +85,9 @@ bool LoneTrackFollowers::onTrackStarted(const SwAudioOutputCollection& outputs,
     if (!lone.has_value()) {
         return false;
     }
-    if (lone->follower->reopenForStartingTrack(output, lone->track)) {
+    if (mayMoveTrack(lone->device, lone->track->session(), lone->track->flags(),
+                     lone->track->isSpatialized()) &&
+        lone->follower->switchStartingTrackToItsFormat(outputs, output, lone->track)) {
         return true;
     }
     lone->follower->follow(lone->device, lone->track);
@@ -76,18 +101,65 @@ void LoneTrackFollowers::onTrackStopped(const SwAudioOutputCollection& outputs,
     }
 }
 
+OutputForNewTrack LoneTrackFollowers::prepareOutputForNewTrack(
+        const SwAudioOutputCollection& outputs, const DeviceVector& devices,
+        const NewTrackRequest& track) const {
+    // A direct output picked for the client flags can be opened for the track already, and a
+    // second pick would leave it open. A track of the same session can still play while the app
+    // creates the track again, as after an invalidation at start or a seek.
+    LoneTrackFollower* follower = findFollower(devices);
+    if (follower == nullptr || track.output == nullptr ||
+        (track.output->mFlags & AUDIO_OUTPUT_FLAG_DIRECT) != 0 ||
+        !isMediaOfKnownPcmFormat(track.usage, track.config) ||
+        isTrackOfOtherSessionActive(outputs, devices[0], track.session) ||
+        !mayMoveTrack(devices[0], track.session, track.flags, track.isSpatialized)) {
+        return KeepPickedOutput{};
+    }
+    return follower->prepareOutputForNewTrack(outputs, devices[0], track);
+}
+
+void LoneTrackFollowers::onOutputFlagsRefused(const DeviceVector& devices,
+                                              const audio_config_base_t& config) const {
+    if (LoneTrackFollower* follower = findFollower(devices)) {
+        follower->onOutputFlagsRefused(devices[0], config);
+    }
+}
+
+void LoneTrackFollowers::onOutputPickedForMovedTrack(audio_io_handle_t output) {
+    mOutputsOfMovedTracks.insert(output);
+}
+
+void LoneTrackFollowers::onOutputClosed(audio_io_handle_t output) {
+    mOutputsOfMovedTracks.erase(output);
+    for (const std::unique_ptr<LoneTrackFollower>& follower : mFollowers) {
+        follower->onOutputClosed(output);
+    }
+}
+
+bool LoneTrackFollowers::playsMovedTrack(const sp<SwAudioOutputDescriptor>& output) const {
+    return mOutputsOfMovedTracks.count(output->mIoHandle) != 0;
+}
+
 std::optional<LoneTrackFollowers::LoneMediaTrack> LoneTrackFollowers::findLoneMediaTrack(
         const SwAudioOutputCollection& outputs, const sp<SwAudioOutputDescriptor>& output) const {
-    if (output->devices().size() != 1) {
+    LoneTrackFollower* follower = findFollower(output->devices());
+    if (follower == nullptr) {
         return std::nullopt;
     }
     const sp<DeviceDescriptor> device = output->devices()[0];
-    LoneTrackFollower* follower = findFollower(device->type());
     const sp<TrackClientDescriptor> loneTrack = findLoneTrack(outputs, device);
-    if (follower == nullptr || loneTrack == nullptr || !isMediaTrackOfKnownPcmFormat(loneTrack)) {
+    if (loneTrack == nullptr ||
+        !isMediaOfKnownPcmFormat(loneTrack->attributes().usage, loneTrack->config())) {
         return std::nullopt;
     }
     return LoneMediaTrack{follower, device, loneTrack};
+}
+
+bool LoneTrackFollowers::mayMoveTrack(const sp<DeviceDescriptor>& device, audio_session_t session,
+                                      audio_output_flags_t flags, bool isSpatialized) const {
+    return asksForDefaultMixedOutput(flags) && !isSpatialized &&
+           !mOutputControl->hasPreferredMixerAttributes(device) &&
+           !mOutputControl->hasHapticGenerator(session);
 }
 
 LoneTrackFollower* LoneTrackFollowers::findFollower(audio_devices_t deviceType) const {
@@ -96,6 +168,10 @@ LoneTrackFollower* LoneTrackFollowers::findFollower(audio_devices_t deviceType) 
                                      return follower->deviceTypes().count(deviceType) != 0;
                                  });
     return it == mFollowers.end() ? nullptr : it->get();
+}
+
+LoneTrackFollower* LoneTrackFollowers::findFollower(const DeviceVector& devices) const {
+    return devices.size() == 1 ? findFollower(devices[0]->type()) : nullptr;
 }
 
 } // namespace android

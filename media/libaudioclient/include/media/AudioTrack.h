@@ -1250,6 +1250,20 @@ public:
             bool     isDirect_l() const
                 { return (mFlags & AUDIO_OUTPUT_FLAG_DIRECT) != 0; }
 
+            // Audio policy can play a track opened as a mixed track on a direct output. Such a
+            // track reconnects, changes rate, loops its static buffer and sends position
+            // callbacks like a mixed track. set() alone writes mOrigFlags, so no lock is needed.
+            bool isOpenedAsOffloadedOrDirect() const {
+                return (mOrigFlags &
+                        (AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD | AUDIO_OUTPUT_FLAG_DIRECT)) != 0;
+            }
+
+            // Marks a track opened as a mixed track as needing a mixed output, so that the
+            // sample rate and playback rate can change, also each time the track is created
+            // again. Starts the track again on a mixed output where audio policy placed it on a
+            // direct output.
+            status_t requireMixedOutput_l(const char* from);
+
             bool     isAfTrackOffloadedOrDirect_l() const
                 { return isOffloadedOrDirect_l() ||
                         (mAfTrackFlags & (AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD|

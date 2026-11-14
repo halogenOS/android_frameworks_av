@@ -57,6 +57,7 @@
 
 #include "A2dpLoneTrackFollower.h"
 #include "AudioPolicyManager.h"
+#include "DirectOutputLoneTrackFollower.h"
 #include "SpatializerHelper.h"
 #include "TypeConverter.h"
 #include "UsbLoneTrackFollower.h"
@@ -1425,6 +1426,7 @@ status_t AudioPolicyManager::getOutputForAttrInt(
         uid_t uid,
         audio_config_t *config,
         audio_output_flags_t *flags,
+        bool needsMixedOutput,
         DeviceIdVector *selectedDeviceIds,
         bool *isRequestedDeviceForExclusiveUse,
         std::vector<sp<AudioPolicyMix>> *secondaryMixes,
@@ -1613,8 +1615,24 @@ status_t AudioPolicyManager::getOutputForAttrInt(
                 return INVALID_OPERATION;
             }
         }
-        *output = getOutputForDevices(outputDevices, session, resultAttr, config,
-                flags, isSpatialized, info, resultAttr->flags & AUDIO_FLAG_MUTE_HAPTIC);
+        const auto pickOutput = [&](audio_output_flags_t requestedFlags) {
+            *flags = requestedFlags;
+            *output = getOutputForDevices(outputDevices, session, resultAttr, config, flags,
+                                          isSpatialized, info,
+                                          resultAttr->flags & AUDIO_FLAG_MUTE_HAPTIC);
+        };
+        const audio_output_flags_t clientFlags = *flags;
+        pickOutput(clientFlags);
+        placeNewTrack(mLoneTrackFollowers.prepareOutputForNewTrack(
+                              mOutputs, outputDevices,
+                              {.session = session,
+                               .usage = resultAttr->usage,
+                               .config = clientConfig,
+                               .flags = clientFlags,
+                               .needsMixedOutput = needsMixedOutput,
+                               .isSpatialized = *isSpatialized,
+                               .output = mOutputs.valueFor(*output)}),
+                      outputDevices, session, clientConfig, clientFlags, pickOutput, output, flags);
         // The client will be active if the client is currently preferred mixer owner and the
         // requested configuration matches the preferred mixer configuration.
         *isBitPerfect = (info != nullptr
@@ -1706,7 +1724,7 @@ status_t AudioPolicyManager::getOutputForAttr(const audio_attributes_t *attr,
     *selectedDeviceIds = sanitizedRequestedPortIds;
 
     status_t status = getOutputForAttrInt(&resultAttr, output, session, attr, stream, uid,
-            config, flags, selectedDeviceIds, &isRequestedDeviceForExclusiveUse,
+            config, flags, needsMixedOutput, selectedDeviceIds, &isRequestedDeviceForExclusiveUse,
             secondaryOutputs != nullptr ? &secondaryMixes : nullptr, outputType, isSpatialized,
             isBitPerfect);
     if (status != NO_ERROR) {
@@ -1885,6 +1903,39 @@ status_t AudioPolicyManager::openDirectOutput(audio_stream_type_t stream,
     ALOGV("%s returns new direct output %d", __func__, *output);
     mpClientInterface->onAudioPortListUpdate();
     return NO_ERROR;
+}
+
+void AudioPolicyManager::placeNewTrack(const OutputForNewTrack& outputForNewTrack,
+                                       const DeviceVector& devices, audio_session_t session,
+                                       const audio_config_base_t& config,
+                                       audio_output_flags_t clientFlags,
+                                       const std::function<void(audio_output_flags_t)>& pickOutput,
+                                       audio_io_handle_t* output, audio_output_flags_t* flags) {
+    std::visit(OutputForNewTrackHandlers{
+                       [](const KeepPickedOutput&) {},
+                       [&](const PlayOnOutput& play) {
+                           *output = play.output->mIoHandle;
+                           *flags = play.output->mFlags;
+                       },
+                       [&](const PickAgain&) { pickOutput(clientFlags); },
+                       [&](const PickWithFlags& pick) {
+                           pickOutput(pick.flags);
+                           const sp<SwAudioOutputDescriptor> pickedOutput =
+                                   mOutputs.valueFor(*output);
+                           if (pickedOutput != nullptr &&
+                               (pickedOutput->mFlags & pick.flags) == pick.flags) {
+                               if (pick.flags != clientFlags) {
+                                   mLoneTrackFollowers.onOutputPickedForMovedTrack(*output);
+                               }
+                               return;
+                           }
+                           ALOGW("%s: failed to open an output with flags %#x for session %d, "
+                                 "using flags %#x",
+                                 __func__, pick.flags, session, clientFlags);
+                           mLoneTrackFollowers.onOutputFlagsRefused(devices, config);
+                           pickOutput(clientFlags);
+                       }},
+               outputForNewTrack);
 }
 
 audio_io_handle_t AudioPolicyManager::getOutputForDevices(
@@ -2555,12 +2606,14 @@ status_t AudioPolicyManager::startOutput(
         if (info != nullptr && info->getUid() == client->uid()) {
             if (info->getActiveClientCount() == 0 && !outputDesc->isConfigurationMatched(
                     info->getConfigBase(), info->getFlags())) {
+                stopSource(outputDesc, client, outputDesc->latency() * 2);
+                outputDesc->stop();
                 audio_config_t config = AUDIO_CONFIG_INITIALIZER;
                 config.channel_mask = info->getConfigBase().channel_mask;
                 config.sample_rate = info->getConfigBase().sample_rate;
                 config.format = info->getConfigBase().format;
-                sp<SwAudioOutputDescriptor> desc = reopenOutputForStartingClient(
-                        outputDesc, client, &config, info->getFlags(), __func__);
+                sp<SwAudioOutputDescriptor> desc =
+                        reopenOutput(outputDesc, &config, info->getFlags(), __func__);
                 if (desc == nullptr) {
                     return BAD_VALUE;
                 }
@@ -2625,8 +2678,9 @@ status_t AudioPolicyManager::startOutput(
             *muted = outputDesc->isMutedByGroup(client->volumeSource());
         }
         if (mLoneTrackFollowers.onTrackStarted(mOutputs, outputDesc)) {
-            // DEAD_OBJECT makes the client start the track again on the reopened output.
-            return DEAD_OBJECT;
+            // The start succeeds, so that every client sees the invalidated track while it plays,
+            // as on a change of routing: it creates the track again, on the output chosen for it.
+            mpClientInterface->invalidateTracks({client->portId()});
         }
     }
 
@@ -4345,6 +4399,12 @@ status_t AudioPolicyManager::setEffectEnabled(int id, bool enabled)
     status_t status = mEffects.setEffectEnabled(id, enabled);
     if (status == NO_ERROR) {
         mInputs.trackEffectEnabled(effect, enabled);
+        // An effect of the output mix that processes audio applies only on mixed outputs.
+        if (enabled && effect->mSession == AUDIO_SESSION_OUTPUT_MIX && effect->processesAudio()) {
+            closeOutputsWhere([this](const sp<SwAudioOutputDescriptor>& desc) {
+                return mLoneTrackFollowers.playsMovedTrack(desc);
+            });
+        }
     }
     return status;
 }
@@ -6030,7 +6090,8 @@ status_t AudioPolicyManager::createAudioPatchInternal(const struct audio_patch *
                     if (!secondarySourcePatch) {
                         getOutputForAttrInt(&resultAttr, &output, AUDIO_SESSION_NONE,
                                             &attributes, &stream, sourceDesc->uid(),
-                                            &config, &flags, &selectedDeviceIds,
+                                            &config, &flags, false /*needsMixedOutput*/,
+                                            &selectedDeviceIds,
                                             &isRequestedDeviceForExclusiveUse,nullptr,
                                             &outputType, &isSpatialized, &isBitPerfect);
                     } else {
@@ -6605,6 +6666,19 @@ status_t AudioPolicyManager::stopAudioSource(audio_port_handle_t portId)
     return status;
 }
 
+void AudioPolicyManager::closeOutputsWhere(
+        const std::function<bool(const sp<SwAudioOutputDescriptor>&)>& matches) {
+    std::vector<audio_io_handle_t> handles;
+    for (size_t i = 0; i < mOutputs.size(); ++i) {
+        if (const sp<SwAudioOutputDescriptor> desc = mOutputs.valueAt(i); matches(desc)) {
+            handles.push_back(desc->mIoHandle);
+        }
+    }
+    for (const audio_io_handle_t handle : handles) {
+        closeOutput(handle);
+    }
+}
+
 status_t AudioPolicyManager::setMasterMono(bool mono)
 {
     if (mMasterMono == mono) {
@@ -6614,21 +6688,17 @@ status_t AudioPolicyManager::setMasterMono(bool mono)
     // if enabling mono we close all offloaded devices, which will invalidate the
     // corresponding AudioTrack. The AudioTrack client/MediaPlayer is responsible
     // for recreating the new AudioTrack as non-offloaded PCM.
+    // Direct outputs playing a track moved there by a lone-track follower close too, and the
+    // track restarts on a mixed output.
     //
     // If disabling mono, we leave all tracks as is: we don't know which clients
     // and tracks are able to be recreated as offloaded. The next "song" should
     // play back offloaded.
     if (mMasterMono) {
-        std::vector<audio_io_handle_t> offloaded;
-        for (size_t i = 0; i < mOutputs.size(); ++i) {
-            sp<SwAudioOutputDescriptor> desc = mOutputs.valueAt(i);
-            if (desc->mFlags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) {
-                offloaded.push_back(desc->mIoHandle);
-            }
-        }
-        for (const auto& handle : offloaded) {
-            closeOutput(handle);
-        }
+        closeOutputsWhere([this](const sp<SwAudioOutputDescriptor>& desc) {
+            return (desc->mFlags & AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD) != 0 ||
+                   mLoneTrackFollowers.playsMovedTrack(desc);
+        });
     }
     // update master mono for all remaining outputs
     for (size_t i = 0; i < mOutputs.size(); ++i) {
@@ -7214,6 +7284,7 @@ AudioPolicyManager::AudioPolicyManager(const sp<const AudioPolicyConfig>& config
 {
     mLoneTrackFollowers.add(std::make_unique<A2dpLoneTrackFollower>(mpClientInterface));
     mLoneTrackFollowers.add(std::make_unique<UsbLoneTrackFollower>(this));
+    mLoneTrackFollowers.add(std::make_unique<DirectOutputLoneTrackFollower>(this));
 }
 
 status_t AudioPolicyManager::initialize() {
@@ -7837,6 +7908,7 @@ void AudioPolicyManager::closeOutput(audio_io_handle_t output)
     }
     const bool closingOutputWasActive = closingOutput->isActive();
     mPolicyMixes.closeOutput(closingOutput, mOutputs);
+    mLoneTrackFollowers.onOutputClosed(output);
 
     // look for duplicated outputs connected to the output being removed.
     for (size_t i = 0; i < mOutputs.size(); i++) {
@@ -10044,24 +10116,57 @@ sp<SwAudioOutputDescriptor> AudioPolicyManager::reopenOutput(sp<SwAudioOutputDes
     return preferredOutput;
 }
 
-sp<SwAudioOutputDescriptor> AudioPolicyManager::reopenOutputForStartingClient(
-        const sp<SwAudioOutputDescriptor>& outputDesc, const sp<TrackClientDescriptor>& client,
-        const audio_config_t* config, audio_output_flags_t flags, const char* caller) {
-    stopSource(outputDesc, client, outputDesc->latency() * 2);
-    outputDesc->stop();
-    return reopenOutput(outputDesc, config, flags, caller);
+bool AudioPolicyManager::canMoveTrackToDirectOutput(const DeviceVector& devices,
+                                                    audio_session_t session,
+                                                    const audio_config_base_t& config) const {
+    // A direct output thread accepts only effects that do not process audio, and does not apply
+    // mono audio.
+    if (mMasterMono) {
+        return false;
+    }
+    for (size_t i = 0; i < mEffects.size(); i++) {
+        const sp<EffectDescriptor>& effect = mEffects.valueAt(i);
+        if (!effect->processesAudio()) {
+            continue;
+        }
+        if (effect->mSession == session ||
+            (effect->mSession == AUDIO_SESSION_OUTPUT_MIX && effect->mEnabled)) {
+            return false;
+        }
+    }
+    const sp<IOProfile> profile =
+            getProfileForOutput(devices, config.sample_rate, config.format, config.channel_mask,
+                                AUDIO_OUTPUT_FLAG_DIRECT, true /*directOnly*/);
+    if (profile == nullptr) {
+        return false;
+    }
+    if (profile->canOpenNewIo()) {
+        return true;
+    }
+    // openDirectOutput closes the outputs of a full profile, and with them the tracks of another
+    // session.
+    for (size_t i = 0; i < mOutputs.size(); i++) {
+        const sp<SwAudioOutputDescriptor>& desc = mOutputs.valueAt(i);
+        if (desc->mProfile == profile && desc->mDirectClientSession != session) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool AudioPolicyManager::hasPreferredMixerAttributes(const sp<DeviceDescriptor>& device) const {
     return mPreferredMixerAttrInfos.contains(device->getId());
 }
 
+bool AudioPolicyManager::hasHapticGenerator(audio_session_t session) const {
+    return mEffects.getIoForSession(session, FX_IID_HAPTICGENERATOR) != AUDIO_IO_HANDLE_NONE;
+}
+
 sp<SwAudioOutputDescriptor> AudioPolicyManager::reopenOutputForLoneTrack(
-        const sp<SwAudioOutputDescriptor>& output, const sp<TrackClientDescriptor>& track,
-        const audio_config_base_t& config) {
+        const sp<SwAudioOutputDescriptor>& output, const audio_config_base_t& config) {
     const audio_config_t halConfig = audio_config_initializer(&config);
-    if (sp<SwAudioOutputDescriptor> reopened = reopenOutputForStartingClient(
-                output, track, &halConfig, AUDIO_OUTPUT_FLAG_NONE, __func__);
+    if (sp<SwAudioOutputDescriptor> reopened =
+                reopenOutput(output, &halConfig, AUDIO_OUTPUT_FLAG_NONE, __func__);
         reopened != nullptr) {
         return reopened;
     }
