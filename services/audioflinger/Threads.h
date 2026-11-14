@@ -1388,6 +1388,9 @@ public:
         // Do nothing. It is only used for bit perfect thread
     }
 
+    bool invalidateTracksMovedToDirect(audio_session_t sessionId) const final
+            EXCLUDES_ThreadBase_Mutex;
+
     std::string getLocalLogHeader() const override;
 
     sp<VolumeInterface> asVolumeInterface() final {

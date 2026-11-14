@@ -662,6 +662,11 @@ public:
     virtual void setTracksInternalMute(std::map<audio_port_handle_t, bool>* tracksInternalMute)
             EXCLUDES_ThreadBase_Mutex = 0;
 
+    // A direct thread applies no effect. Invalidates the tracks of the session that audio policy
+    // placed on this direct thread although they did not ask for a direct output, so that they
+    // start again on a mixed output. Returns whether a track was invalidated.
+    virtual bool invalidateTracksMovedToDirect(audio_session_t sessionId) const
+            EXCLUDES_ThreadBase_Mutex = 0;
 };
 
 class IAfDirectOutputThread : public virtual IAfPlaybackThread {

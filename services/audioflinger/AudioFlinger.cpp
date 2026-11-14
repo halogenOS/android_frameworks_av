@@ -4402,6 +4402,15 @@ status_t AudioFlinger::createEffect(const media::CreateEffectRequest& request,
         if (io == AUDIO_IO_HANDLE_NONE) {
             // look for the thread where the specified audio session is present
             io = findIoHandleBySessionId_l(sessionId, mPlaybackThreads);
+            // An effect that processes audio waits as an orphan chain for the tracks that start
+            // again on a mixed output, and moves there with them.
+            const bool processesAudio =
+                    (descOut.flags & EFFECT_FLAG_NO_PROCESS_MASK) != EFFECT_FLAG_NO_PROCESS;
+            if (const IAfPlaybackThread* thread = checkPlaybackThread_l(io);
+                processesAudio && thread != nullptr &&
+                thread->invalidateTracksMovedToDirect(sessionId)) {
+                io = AUDIO_IO_HANDLE_NONE;
+            }
             if (io == AUDIO_IO_HANDLE_NONE) {
                 io = findIoHandleBySessionId_l(sessionId, mRecordThreads);
             }

@@ -2246,6 +2246,23 @@ bool ThreadBase::invalidateTracks(std::set<audio_port_handle_t>* portIds) {
     return invalidateTracks_l(portIds);
 }
 
+bool PlaybackThread::invalidateTracksMovedToDirect(audio_session_t sessionId) const {
+    if (mType != DIRECT) {
+        return false;
+    }
+    audio_utils::lock_guard _l(mutex());
+    bool invalidated = false;
+    for (const auto& trackBase : mTracks) {
+        if (const sp<IAfTrack> track = trackBase->asIAfTrack();
+            track->sessionId() == sessionId &&
+            (track->getOutputFlags() & AUDIO_OUTPUT_FLAG_DIRECT) == AUDIO_OUTPUT_FLAG_NONE) {
+            track->invalidate();
+            invalidated = true;
+        }
+    }
+    return invalidated;
+}
+
 // Only Playback Threads invalidate tracks based on portIds, but we keep
 // open the possibility that Record / Capture Threads may eventually use it.
 bool ThreadBase::invalidateTracks_l(std::set<audio_port_handle_t>* portIds) {
