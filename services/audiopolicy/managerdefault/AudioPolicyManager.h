@@ -91,7 +91,8 @@ using content::AttributionSourceState;
 // AudioPolicyManager implements audio policy manager behavior common to all platforms.
 // ----------------------------------------------------------------------------
 
-class AudioPolicyManager : public AudioPolicyInterface, public AudioPolicyManagerObserver
+class AudioPolicyManager : public AudioPolicyInterface, public AudioPolicyManagerObserver,
+                           public LoneTrackOutputControl
 {
 
 public:
@@ -1519,6 +1520,23 @@ private:
                 const audio_config_t *config,
                 audio_output_flags_t flags,
                 const char* caller);
+
+        /**
+         * Stops {@code client}, which is starting on {@code outputDesc}, and reopens
+         * {@code outputDesc} as reopenOutput does, so that the client can start again on the
+         * reopened output.
+         */
+        sp<SwAudioOutputDescriptor> reopenOutputForStartingClient(
+                const sp<SwAudioOutputDescriptor>& outputDesc,
+                const sp<TrackClientDescriptor>& client, const audio_config_t* config,
+                audio_output_flags_t flags, const char* caller);
+
+        bool hasPreferredMixerAttributes(const sp<DeviceDescriptor>& device) const override;
+
+        sp<SwAudioOutputDescriptor> reopenOutputForLoneTrack(
+                const sp<SwAudioOutputDescriptor>& output,
+                const sp<TrackClientDescriptor>& track,
+                const audio_config_base_t& config) override;
 
         void reopenOutputsWithDevices(
                 const std::map<audio_io_handle_t, DeviceVector>& outputsToReopen);

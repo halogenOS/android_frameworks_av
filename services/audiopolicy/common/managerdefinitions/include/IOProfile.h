@@ -116,6 +116,13 @@ public:
                                              uint32_t additionalMandatoryFlags = 0) const;
 
     /**
+     * Returns whether the HAL reports the formats of this profile at runtime, and lists
+     * {@code config} among them for {@code devices} with {@code flags}.
+     */
+    bool supportsDynamicConfig(const DeviceVector& devices, const audio_config_base_t& config,
+                               audio_output_flags_t flags) const;
+
+    /**
      * @brief areAllDevicesSupported: Checks if the given devices are supported by the IO profile.
      *
      * @param devices vector of devices to be checked for compatibility

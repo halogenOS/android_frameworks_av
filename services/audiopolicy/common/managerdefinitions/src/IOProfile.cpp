@@ -123,6 +123,15 @@ IOProfile::CompatibilityScore IOProfile::getCompatibilityScore(
     return result;
 }
 
+bool IOProfile::supportsDynamicConfig(const DeviceVector& devices,
+                                      const audio_config_base_t& config,
+                                      audio_output_flags_t flags) const {
+    return hasDynamicAudioProfile() &&
+           getCompatibilityScore(devices, config.sample_rate, nullptr /*updatedSamplingRate*/,
+                                 config.format, nullptr /*updatedFormat*/, config.channel_mask,
+                                 nullptr /*updatedChannelMask*/, flags) != NO_MATCH;
+}
+
 bool IOProfile::areAllDevicesSupported(const DeviceVector &devices) const {
     if (devices.empty()) {
         return true;

@@ -17,6 +17,24 @@
 
 namespace android {
 
+/** The calls into audio policy that a group of outputs makes to reopen an output. */
+class LoneTrackOutputControl {
+public:
+    virtual ~LoneTrackOutputControl() = default;
+
+    /** Returns whether an app has set preferred mixer attributes for {@code device}. */
+    virtual bool hasPreferredMixerAttributes(const sp<DeviceDescriptor>& device) const = 0;
+
+    /**
+     * Stops {@code track}, which is starting on {@code output}, and reopens {@code output} at
+     * {@code config}, or at the default format where the HAL fails to open {@code config}.
+     * Returns the reopened output, or null where the HAL opens neither.
+     */
+    virtual sp<SwAudioOutputDescriptor> reopenOutputForLoneTrack(
+            const sp<SwAudioOutputDescriptor>& output, const sp<TrackClientDescriptor>& track,
+            const audio_config_base_t& config) = 0;
+};
+
 /**
  * A group of outputs whose device can switch to the format of a media track that plays alone on
  * it, so that the device plays the track unchanged.

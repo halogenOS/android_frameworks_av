@@ -59,6 +59,7 @@
 #include "AudioPolicyManager.h"
 #include "SpatializerHelper.h"
 #include "TypeConverter.h"
+#include "UsbLoneTrackFollower.h"
 
 namespace android {
 
@@ -2553,14 +2554,12 @@ status_t AudioPolicyManager::startOutput(
         if (info != nullptr && info->getUid() == client->uid()) {
             if (info->getActiveClientCount() == 0 && !outputDesc->isConfigurationMatched(
                     info->getConfigBase(), info->getFlags())) {
-                stopSource(outputDesc, client, outputDesc->latency() * 2);
-                outputDesc->stop();
                 audio_config_t config = AUDIO_CONFIG_INITIALIZER;
                 config.channel_mask = info->getConfigBase().channel_mask;
                 config.sample_rate = info->getConfigBase().sample_rate;
                 config.format = info->getConfigBase().format;
-                sp<SwAudioOutputDescriptor> desc =
-                        reopenOutput(outputDesc, &config, info->getFlags(), __func__);
+                sp<SwAudioOutputDescriptor> desc = reopenOutputForStartingClient(
+                        outputDesc, client, &config, info->getFlags(), __func__);
                 if (desc == nullptr) {
                     return BAD_VALUE;
                 }
@@ -5477,19 +5476,9 @@ status_t AudioPolicyManager::setPreferredMixerAttributes(
     DeviceVector devices(deviceDescriptor);
     for (const auto& hwModule : mHwModules) {
         for (const auto& curProfile : hwModule->getOutputProfiles()) {
-            if ((!com::android::media::audioserver::enable_strict_port_routing_checks()
-                      || curProfile->routesToDevice(deviceDescriptor))
-                    && curProfile->hasDynamicAudioProfile()
-                    && curProfile->getCompatibilityScore(
-                            devices,
-                            mixerAttributes->config.sample_rate,
-                            nullptr /*updatedSamplingRate*/,
-                            mixerAttributes->config.format,
-                            nullptr /*updatedFormat*/,
-                            mixerAttributes->config.channel_mask,
-                            nullptr /*updatedChannelMask*/,
-                            flags)
-                            != IOProfile::NO_MATCH) {
+            if ((!com::android::media::audioserver::enable_strict_port_routing_checks() ||
+                 curProfile->routesToDevice(deviceDescriptor)) &&
+                curProfile->supportsDynamicConfig(devices, mixerAttributes->config, flags)) {
                 profile = curProfile;
                 break;
             }
@@ -7223,6 +7212,7 @@ AudioPolicyManager::AudioPolicyManager(const sp<const AudioPolicyConfig>& config
     mMusicEffectOutput(AUDIO_IO_HANDLE_NONE)
 {
     mLoneTrackFollowers.add(std::make_unique<A2dpLoneTrackFollower>(mpClientInterface));
+    mLoneTrackFollowers.add(std::make_unique<UsbLoneTrackFollower>(this));
 }
 
 status_t AudioPolicyManager::initialize() {
@@ -10051,6 +10041,35 @@ sp<SwAudioOutputDescriptor> AudioPolicyManager::reopenOutput(sp<SwAudioOutputDes
               __func__, outputDesc->devices()[0]->getId(), caller);
     }
     return preferredOutput;
+}
+
+sp<SwAudioOutputDescriptor> AudioPolicyManager::reopenOutputForStartingClient(
+        const sp<SwAudioOutputDescriptor>& outputDesc, const sp<TrackClientDescriptor>& client,
+        const audio_config_t* config, audio_output_flags_t flags, const char* caller) {
+    stopSource(outputDesc, client, outputDesc->latency() * 2);
+    outputDesc->stop();
+    return reopenOutput(outputDesc, config, flags, caller);
+}
+
+bool AudioPolicyManager::hasPreferredMixerAttributes(const sp<DeviceDescriptor>& device) const {
+    return mPreferredMixerAttrInfos.contains(device->getId());
+}
+
+sp<SwAudioOutputDescriptor> AudioPolicyManager::reopenOutputForLoneTrack(
+        const sp<SwAudioOutputDescriptor>& output, const sp<TrackClientDescriptor>& track,
+        const audio_config_base_t& config) {
+    const audio_config_t halConfig = audio_config_initializer(&config);
+    if (sp<SwAudioOutputDescriptor> reopened = reopenOutputForStartingClient(
+                output, track, &halConfig, AUDIO_OUTPUT_FLAG_NONE, __func__);
+        reopened != nullptr) {
+        return reopened;
+    }
+    // reopenOutput closed the output before the HAL failed to open it at the format of the track.
+    ALOGW("%s: opening the output of device %d at the default format after the HAL failed to "
+          "open format %#x, sample rate %u, channel mask %#x",
+          __func__, output->devices()[0]->getId(), config.format, config.sample_rate,
+          config.channel_mask);
+    return openOutputWithProfileAndDevice(output->mProfile, output->devices());
 }
 
 void AudioPolicyManager::reopenOutputsWithDevices(
