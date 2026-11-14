@@ -22,8 +22,8 @@ public:
     const DeviceTypeSet& deviceTypes() const override { return getAudioDeviceOutAllA2dpSet(); }
 
     void follow(const sp<DeviceDescriptor>& device,
-                const audio_config_base_t& trackConfig) override {
-        mClient->onDeviceFormatRequested(device->getDeviceTypeAddr(), trackConfig);
+                const sp<TrackClientDescriptor>& track) override {
+        mClient->onDeviceFormatRequested(device->getDeviceTypeAddr(), track->config());
     }
 
 private:

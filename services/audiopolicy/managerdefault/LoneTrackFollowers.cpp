@@ -56,18 +56,38 @@ void LoneTrackFollowers::add(std::unique_ptr<LoneTrackFollower> follower) {
     mFollowers.push_back(std::move(follower));
 }
 
-void LoneTrackFollowers::onActiveTracksChanged(const SwAudioOutputCollection& outputs,
-                                               const sp<SwAudioOutputDescriptor>& output) const {
+bool LoneTrackFollowers::onTrackStarted(const SwAudioOutputCollection& outputs,
+                                        const sp<SwAudioOutputDescriptor>& output) const {
+    const std::optional<LoneMediaTrack> lone = findLoneMediaTrack(outputs, output);
+    if (!lone.has_value()) {
+        return false;
+    }
+    if (lone->follower->reopenForStartingTrack(output, lone->track)) {
+        return true;
+    }
+    lone->follower->follow(lone->device, lone->track);
+    return false;
+}
+
+void LoneTrackFollowers::onTrackStopped(const SwAudioOutputCollection& outputs,
+                                        const sp<SwAudioOutputDescriptor>& output) const {
+    if (const std::optional<LoneMediaTrack> lone = findLoneMediaTrack(outputs, output)) {
+        lone->follower->follow(lone->device, lone->track);
+    }
+}
+
+std::optional<LoneTrackFollowers::LoneMediaTrack> LoneTrackFollowers::findLoneMediaTrack(
+        const SwAudioOutputCollection& outputs, const sp<SwAudioOutputDescriptor>& output) const {
     if (output->devices().size() != 1) {
-        return;
+        return std::nullopt;
     }
     const sp<DeviceDescriptor> device = output->devices()[0];
     LoneTrackFollower* follower = findFollower(device->type());
     const sp<TrackClientDescriptor> loneTrack = findLoneTrack(outputs, device);
     if (follower == nullptr || loneTrack == nullptr || !isMediaTrackOfKnownPcmFormat(loneTrack)) {
-        return;
+        return std::nullopt;
     }
-    follower->follow(device, loneTrack->config());
+    return LoneMediaTrack{follower, device, loneTrack};
 }
 
 LoneTrackFollower* LoneTrackFollowers::findFollower(audio_devices_t deviceType) const {

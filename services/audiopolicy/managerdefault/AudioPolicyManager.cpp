@@ -2624,7 +2624,10 @@ status_t AudioPolicyManager::startOutput(
             *volume = outputDesc->getVolumeAmpl(client->volumeSource());
             *muted = outputDesc->isMutedByGroup(client->volumeSource());
         }
-        mLoneTrackFollowers.onActiveTracksChanged(mOutputs, outputDesc);
+        if (mLoneTrackFollowers.onTrackStarted(mOutputs, outputDesc)) {
+            // DEAD_OBJECT makes the client start the track again on the reopened output.
+            return DEAD_OBJECT;
+        }
     }
 
     return status;
@@ -2938,7 +2941,7 @@ status_t AudioPolicyManager::stopOutput(audio_port_handle_t portId)
 
     if (status == NO_ERROR ) {
         outputDesc->stop();
-        mLoneTrackFollowers.onActiveTracksChanged(mOutputs, outputDesc);
+        mLoneTrackFollowers.onTrackStopped(mOutputs, outputDesc);
     } else {
         return status;
     }
