@@ -6526,17 +6526,25 @@ PlaybackThread::mixer_state MixerThread::prepareTracks_l(
     return mixerStatus;
 }
 
-// Whether an effect on one of the chains is enabled, and so processes the samples.
-static bool hasEnabledEffect(const std::vector<sp<IAfEffectChain>>& chains) {
+struct ProcessingEffects {
+    bool attached = false;
+    bool enabled = false;
+};
+
+// The effects on the chains that process the samples. An effect without processing, such as a
+// volume listener, leaves the samples as they are.
+static ProcessingEffects findProcessingEffects(const std::vector<sp<IAfEffectChain>>& chains) {
+    ProcessingEffects found;
     for (const sp<IAfEffectChain>& chain : chains) {
         for (size_t i = 0; i < chain->numberOfEffects(); ++i) {
             if (const sp<IAfEffectModule> effect = chain->getEffectModule(i);
-                effect != nullptr && effect->isEnabled()) {
-                return true;
+                effect != nullptr && effect->isProcessImplemented()) {
+                found.attached = true;
+                found.enabled = found.enabled || effect->isEnabled();
             }
         }
     }
-    return false;
+    return found;
 }
 
 MixerThread::SinkCopyVerdict MixerThread::pickTrackToCopy_l(
@@ -6573,9 +6581,9 @@ MixerThread::SinkCopyVerdict MixerThread::pickTrackToCopy_l(
     track->getFinalVolume(&volumeLeft, &volumeRight);
     blockers.addIf(volumeLeft != GAIN_FLOAT_UNITY || volumeRight != GAIN_FLOAT_UNITY,
                    SinkCopyBlocker::VOLUME_NOT_UNITY);
-    const bool effectEnabled = hasEnabledEffect(mEffectChains);
-    blockers.addIf(effectEnabled, SinkCopyBlocker::EFFECT_ENABLED);
-    blockers.addIf(!effectEnabled && !mEffectChains.empty(), SinkCopyBlocker::EFFECT_ATTACHED);
+    const ProcessingEffects effects = findProcessingEffects(mEffectChains);
+    blockers.addIf(effects.enabled, SinkCopyBlocker::EFFECT_ENABLED);
+    blockers.addIf(!effects.enabled && effects.attached, SinkCopyBlocker::EFFECT_ATTACHED);
     // threadLoop() applies mono blend and balance to the mixer buffer that copying replaces.
     blockers.addIf(mMasterMono.load(), SinkCopyBlocker::MONO_AUDIO);
     blockers.addIf(mMasterBalance.load() != 0.f, SinkCopyBlocker::BALANCE);
