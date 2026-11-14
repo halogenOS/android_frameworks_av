@@ -192,6 +192,13 @@ public:
      */
     bool routesToDevice(const sp<DeviceDescriptor> &device) const;
 
+    /**
+     * Returns whether routing checks use the routes reported by the HAL: both strict-routing
+     * flags are on and the profile has a HAL id. A HIDL HAL reports profiles without an id.
+     * Otherwise the profile routes to every device it supports.
+     */
+    bool usesRoutesReportedByHal() const;
+
     bool devicesSupportEncodedFormats(DeviceTypeSet deviceTypes) const
     {
         if (deviceTypes.empty()) {
