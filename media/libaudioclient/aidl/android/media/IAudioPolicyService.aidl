@@ -365,6 +365,9 @@ interface IAudioPolicyService {
      */
     void setFormatSwitchingEnabled(in AudioDevice device, boolean enabled);
 
+    /** The output device types that audio policy switches to the format of a lone media track. */
+    AudioDeviceDescription[] getFormatSwitchingDeviceTypes();
+
     void setAssistantServicesUids(in int[] /* uid_t[] */ uids);
 
     void setActiveAssistantServicesUids(in int[] /* uid_t[] */ activeUids);

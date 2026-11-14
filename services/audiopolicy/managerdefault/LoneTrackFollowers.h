@@ -191,6 +191,9 @@ class LoneTrackFollowers {
     /** Adds a group of outputs. A device type belongs to one group at most. */
     void add(std::unique_ptr<LoneTrackFollower> follower);
 
+    /** The device types handled by the groups. */
+    DeviceTypeSet deviceTypes() const;
+
     /**
      * Sets whether the group that handles {@code device} switches it to the format of a lone
      * track. The setting applies whether {@code device} is connected or not. A device that was

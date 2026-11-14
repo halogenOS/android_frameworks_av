@@ -10194,6 +10194,10 @@ status_t AudioPolicyManager::setFormatSwitchingEnabled(const AudioDeviceTypeAddr
     return mLoneTrackFollowers.returnToDefaultFormat(mOutputs, connected);
 }
 
+DeviceTypeSet AudioPolicyManager::getFormatSwitchingDeviceTypes() const {
+    return mLoneTrackFollowers.deviceTypes();
+}
+
 void AudioPolicyManager::reopenOutputsWithDevices(
         const std::map<audio_io_handle_t, DeviceVector> &outputsToReopen) {
     for (const auto& [output, devices] : outputsToReopen) {

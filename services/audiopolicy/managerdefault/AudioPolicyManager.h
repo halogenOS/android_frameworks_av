@@ -432,6 +432,8 @@ public:
         status_t setFormatSwitchingEnabled(const AudioDeviceTypeAddr& device,
                                            bool enabled) override;
 
+        DeviceTypeSet getFormatSwitchingDeviceTypes() const override;
+
         virtual status_t getHwOffloadFormatsSupportedForBluetoothMedia(
                     audio_devices_t device, std::vector<audio_format_t> *formats);
 

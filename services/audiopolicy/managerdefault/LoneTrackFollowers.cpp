@@ -88,6 +88,14 @@ void LoneTrackFollowers::setFormatSwitchingEnabled(const AudioDeviceTypeAddr& de
     }
 }
 
+DeviceTypeSet LoneTrackFollowers::deviceTypes() const {
+    DeviceTypeSet types;
+    for (const std::unique_ptr<LoneTrackFollower>& follower : mFollowers) {
+        types.insert(follower->deviceTypes().begin(), follower->deviceTypes().end());
+    }
+    return types;
+}
+
 status_t LoneTrackFollowers::returnToDefaultFormat(const SwAudioOutputCollection& outputs,
                                                    const sp<DeviceDescriptor>& device) {
     // A track moved to a direct output restarts on a mixed output once that direct output closes.

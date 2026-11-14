@@ -409,6 +409,9 @@ public:
     // Bluetooth A2DP codec keeps its format until the device connects again.
     virtual status_t setFormatSwitchingEnabled(const AudioDeviceTypeAddr& device, bool enabled) = 0;
 
+    // The output device types that audio policy switches to the format of a lone media track.
+    virtual DeviceTypeSet getFormatSwitchingDeviceTypes() const = 0;
+
     virtual bool     isHapticPlaybackSupported() = 0;
 
     virtual bool     isUltrasoundSupported() = 0;

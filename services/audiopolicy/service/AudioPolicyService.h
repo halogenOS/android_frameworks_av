@@ -252,6 +252,8 @@ public:
     binder::Status setSurroundFormatEnabled(const AudioFormatDescription& audioFormat,
                                             bool enabled) override;
     binder::Status setFormatSwitchingEnabled(const AudioDevice& device, bool enabled) override;
+    binder::Status getFormatSwitchingDeviceTypes(
+            std::vector<AudioDeviceDescription>* _aidl_return) override;
     binder::Status setAssistantServicesUids(const std::vector<int32_t>& uids) override;
     binder::Status setActiveAssistantServicesUids(const std::vector<int32_t>& activeUids) override;
     binder::Status setA11yServicesUids(const std::vector<int32_t>& uids) override;

@@ -2406,6 +2406,19 @@ Status AudioPolicyService::setFormatSwitchingEnabled(const AudioDevice& deviceAi
             AudioDeviceTypeAddr(device, address), enabled));
 }
 
+Status AudioPolicyService::getFormatSwitchingDeviceTypes(
+        std::vector<AudioDeviceDescription>* _aidl_return) {
+    if (mAudioPolicyManager == NULL) {
+        return binderStatusFromStatusT(NO_INIT);
+    }
+    audio_utils::lock_guard _l(mMutex);
+    *_aidl_return =
+            VALUE_OR_RETURN_BINDER_STATUS(convertContainer<std::vector<AudioDeviceDescription>>(
+                    mAudioPolicyManager->getFormatSwitchingDeviceTypes(),
+                    legacy2aidl_audio_devices_t_AudioDeviceDescription));
+    return Status::ok();
+}
+
 Status convertInt32VectorToUidVectorWithLimit(
         const std::vector<int32_t>& uidsAidl, std::vector<uid_t>& uids) {
     RETURN_IF_BINDER_ERROR(binderStatusFromStatusT(
