@@ -10176,6 +10176,24 @@ sp<SwAudioOutputDescriptor> AudioPolicyManager::reopenOutputForLoneTrack(
     return openOutputWithProfileAndDevice(output->mProfile, output->devices());
 }
 
+status_t AudioPolicyManager::reopenOutputAtDefaultFormat(
+        const sp<SwAudioOutputDescriptor>& output) {
+    return reopenOutput(output, nullptr /*config*/, AUDIO_OUTPUT_FLAG_NONE, __func__) != nullptr
+                   ? NO_ERROR
+                   : INVALID_OPERATION;
+}
+
+status_t AudioPolicyManager::setFormatSwitchingEnabled(const AudioDeviceTypeAddr& device,
+                                                       bool enabled) {
+    mLoneTrackFollowers.setFormatSwitchingEnabled(device, enabled);
+    const sp<DeviceDescriptor> connected = mAvailableOutputDevices.getDevice(
+            device.mType, String8(device.getAddress()), AUDIO_FORMAT_DEFAULT);
+    if (enabled || connected == nullptr) {
+        return NO_ERROR;
+    }
+    return mLoneTrackFollowers.returnToDefaultFormat(mOutputs, connected);
+}
+
 void AudioPolicyManager::reopenOutputsWithDevices(
         const std::map<audio_io_handle_t, DeviceVector> &outputsToReopen) {
     for (const auto& [output, devices] : outputsToReopen) {

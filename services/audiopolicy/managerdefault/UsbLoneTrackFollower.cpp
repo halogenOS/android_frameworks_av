@@ -6,6 +6,7 @@
 #include "UsbLoneTrackFollower.h"
 
 #include <algorithm>
+#include <vector>
 
 #include <media/AudioCommonTypes.h>
 
@@ -84,6 +85,27 @@ OutputForNewTrack UsbLoneTrackFollower::prepareOutputForNewTrack(
 
 void UsbLoneTrackFollower::onOutputClosed(audio_io_handle_t output) {
     mConfigAskedForOutput.erase(output);
+}
+
+status_t UsbLoneTrackFollower::returnToDefaultFormat(const SwAudioOutputCollection& outputs,
+                                                     const sp<DeviceDescriptor>& device) {
+    // A reopen changes outputs, so the outputs to reopen are listed first.
+    std::vector<sp<SwAudioOutputDescriptor>> outputsOpenedForLoneTrack;
+    for (size_t i = 0; i < outputs.size(); i++) {
+        const sp<SwAudioOutputDescriptor>& output = outputs.valueAt(i);
+        if (output->devices().contains(device) &&
+            mConfigAskedForOutput.count(output->mIoHandle) != 0) {
+            outputsOpenedForLoneTrack.push_back(output);
+        }
+    }
+    status_t status = NO_ERROR;
+    for (const sp<SwAudioOutputDescriptor>& output : outputsOpenedForLoneTrack) {
+        if (status_t reopened = mOutputControl->reopenOutputAtDefaultFormat(output);
+            reopened != NO_ERROR) {
+            status = reopened;
+        }
+    }
+    return status;
 }
 
 std::optional<UsbLoneTrackFollower::OutputForTrackFormat>

@@ -2392,6 +2392,20 @@ Status AudioPolicyService::setSurroundFormatEnabled(
             mAudioPolicyManager->setSurroundFormatEnabled(audioFormat, enabled));
 }
 
+Status AudioPolicyService::setFormatSwitchingEnabled(const AudioDevice& deviceAidl, bool enabled) {
+    audio_devices_t device;
+    std::string address;
+    RETURN_BINDER_STATUS_IF_ERROR(
+            aidl2legacy_AudioDevice_audio_device(deviceAidl, &device, &address));
+    if (mAudioPolicyManager == NULL) {
+        return binderStatusFromStatusT(NO_INIT);
+    }
+    audio_utils::lock_guard _l(mMutex);
+    AutoCallerClear acc;
+    return binderStatusFromStatusT(mAudioPolicyManager->setFormatSwitchingEnabled(
+            AudioDeviceTypeAddr(device, address), enabled));
+}
+
 Status convertInt32VectorToUidVectorWithLimit(
         const std::vector<int32_t>& uidsAidl, std::vector<uid_t>& uids) {
     RETURN_IF_BINDER_ERROR(binderStatusFromStatusT(

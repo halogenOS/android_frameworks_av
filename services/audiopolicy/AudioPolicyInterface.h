@@ -402,6 +402,13 @@ public:
 
     virtual status_t setSurroundFormatEnabled(audio_format_t audioFormat, bool enabled) = 0;
 
+    // Sets whether audio policy switches the output device to the format of a media track that
+    // plays alone on it. The setting applies whether the device is connected or not. A device that
+    // was never set switches. Turning it off returns the direct and USB outputs of a connected
+    // device to their default format, and returns an error where an output fails to open again. A
+    // Bluetooth A2DP codec keeps its format until the device connects again.
+    virtual status_t setFormatSwitchingEnabled(const AudioDeviceTypeAddr& device, bool enabled) = 0;
+
     virtual bool     isHapticPlaybackSupported() = 0;
 
     virtual bool     isUltrasoundSupported() = 0;

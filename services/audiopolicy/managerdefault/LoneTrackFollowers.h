@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -15,6 +16,7 @@
 #include <AudioPolicyMix.h>
 #include <DeviceDescriptor.h>
 #include <media/AudioContainers.h>
+#include <media/AudioDeviceTypeAddr.h>
 #include <system/audio.h>
 
 namespace android {
@@ -90,6 +92,16 @@ class LoneTrackOutputControl {
             const sp<SwAudioOutputDescriptor>& output, const audio_config_base_t& config) = 0;
 
     /**
+     * Reopens {@code output} at the default format. Closing {@code output} invalidates the tracks
+     * on it. Returns an error where the HAL fails to open it again.
+     */
+    virtual status_t reopenOutputAtDefaultFormat(const sp<SwAudioOutputDescriptor>& output) = 0;
+
+    /** Closes every output that {@code matches}, which invalidates the tracks on them. */
+    virtual void closeOutputsWhere(
+            const std::function<bool(const sp<SwAudioOutputDescriptor>&)>& matches) = 0;
+
+    /**
      * Returns whether a track of {@code session} and {@code config} sounds the same on a direct
      * output for {@code devices} as on a mixed output. That needs a direct output profile
      * reported by the HAL for {@code devices} that lists {@code config} and that another session
@@ -155,6 +167,16 @@ class LoneTrackFollower {
 
     /** Called when audio policy closes {@code output}. */
     virtual void onOutputClosed(audio_io_handle_t /*output*/) {}
+
+    /**
+     * Returns {@code device} from the format of a lone track to its default format. Called when
+     * {@code device} stops switching format while it is connected, after the outputs playing a
+     * moved track on it are closed.
+     */
+    virtual status_t returnToDefaultFormat(const SwAudioOutputCollection& /*outputs*/,
+                                           const sp<DeviceDescriptor>& /*device*/) {
+        return NO_ERROR;
+    }
 };
 
 /**
@@ -163,11 +185,26 @@ class LoneTrackFollower {
  */
 class LoneTrackFollowers {
   public:
-    explicit LoneTrackFollowers(const LoneTrackOutputControl* outputControl)
+    explicit LoneTrackFollowers(LoneTrackOutputControl* outputControl)
         : mOutputControl(outputControl) {}
 
     /** Adds a group of outputs. A device type belongs to one group at most. */
     void add(std::unique_ptr<LoneTrackFollower> follower);
+
+    /**
+     * Sets whether the group that handles {@code device} switches it to the format of a lone
+     * track. The setting applies whether {@code device} is connected or not. A device that was
+     * never set switches.
+     */
+    void setFormatSwitchingEnabled(const AudioDeviceTypeAddr& device, bool enabled);
+
+    /**
+     * Returns the connected {@code device} from the format of a lone track to its default format:
+     * closes the outputs playing a moved track on it, then lets the group that handles it reopen
+     * its outputs. Returns an error where an output fails to open again.
+     */
+    status_t returnToDefaultFormat(const SwAudioOutputCollection& outputs,
+                                   const sp<DeviceDescriptor>& device);
 
     /**
      * Called once a track started on {@code output}, one of {@code outputs}. Returns whether
@@ -234,13 +271,18 @@ class LoneTrackFollowers {
 
     LoneTrackFollower* findFollower(audio_devices_t deviceType) const;
 
-    /** The group that handles {@code devices}, or null unless {@code devices} is one device. */
+    /**
+     * The group that handles {@code devices}, or null unless {@code devices} is one device that
+     * switches format.
+     */
     LoneTrackFollower* findFollower(const DeviceVector& devices) const;
 
-    const LoneTrackOutputControl* const mOutputControl;
+    LoneTrackOutputControl* const mOutputControl;
     std::vector<std::unique_ptr<LoneTrackFollower>> mFollowers;
     /** The open outputs picked for tracks with the flags returned by a group. */
     std::set<audio_io_handle_t> mOutputsOfMovedTracks;
+    /** Devices that are not switched to the format of a lone track by the group handling them. */
+    std::set<AudioDeviceTypeAddr> mDevicesWithSwitchingOff;
 };
 
 }  // namespace android

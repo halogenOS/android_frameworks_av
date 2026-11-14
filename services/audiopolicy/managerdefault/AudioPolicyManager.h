@@ -429,6 +429,9 @@ public:
                                                     audio_format_t *surroundFormats);
         virtual status_t setSurroundFormatEnabled(audio_format_t audioFormat, bool enabled);
 
+        status_t setFormatSwitchingEnabled(const AudioDeviceTypeAddr& device,
+                                           bool enabled) override;
+
         virtual status_t getHwOffloadFormatsSupportedForBluetoothMedia(
                     audio_devices_t device, std::vector<audio_format_t> *formats);
 
@@ -795,9 +798,8 @@ protected:
         // close an output and its companion duplicating output.
         void closeOutput(audio_io_handle_t output);
 
-        // Closes every output that {@code matches}, which invalidates the tracks on them.
         void closeOutputsWhere(
-                const std::function<bool(const sp<SwAudioOutputDescriptor>&)>& matches);
+                const std::function<bool(const sp<SwAudioOutputDescriptor>&)>& matches) override;
 
         // close an input.
         void closeInput(audio_io_handle_t input);
@@ -1545,6 +1547,8 @@ private:
         sp<SwAudioOutputDescriptor> reopenOutputForLoneTrack(
                 const sp<SwAudioOutputDescriptor>& output,
                 const audio_config_base_t& config) override;
+
+        status_t reopenOutputAtDefaultFormat(const sp<SwAudioOutputDescriptor>& output) override;
 
         bool canMoveTrackToDirectOutput(const DeviceVector& devices, audio_session_t session,
                                         const audio_config_base_t& config) const override;

@@ -356,6 +356,15 @@ interface IAudioPolicyService {
 
     void setSurroundFormatEnabled(in AudioFormatDescription audioFormat, boolean enabled);
 
+    /**
+     * Sets whether audio policy switches the output device to the format of a media track that
+     * plays alone on it. The setting applies whether the device is connected or not. A device that
+     * was never set switches. Turning it off returns the direct and USB outputs of a connected
+     * device to their default format. A Bluetooth A2DP codec keeps its format until the device
+     * connects again.
+     */
+    void setFormatSwitchingEnabled(in AudioDevice device, boolean enabled);
+
     void setAssistantServicesUids(in int[] /* uid_t[] */ uids);
 
     void setActiveAssistantServicesUids(in int[] /* uid_t[] */ activeUids);

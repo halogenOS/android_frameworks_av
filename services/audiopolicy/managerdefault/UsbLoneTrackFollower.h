@@ -36,6 +36,9 @@ class UsbLoneTrackFollower : public LoneTrackFollower {
 
     void onOutputClosed(audio_io_handle_t output) override;
 
+    status_t returnToDefaultFormat(const SwAudioOutputCollection& outputs,
+                                   const sp<DeviceDescriptor>& device) override;
+
   private:
     /** The output for a lone track at the sample rate and format of the track. */
     struct OutputForTrackFormat {

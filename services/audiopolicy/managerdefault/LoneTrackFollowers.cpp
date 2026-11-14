@@ -79,6 +79,25 @@ void LoneTrackFollowers::add(std::unique_ptr<LoneTrackFollower> follower) {
     mFollowers.push_back(std::move(follower));
 }
 
+void LoneTrackFollowers::setFormatSwitchingEnabled(const AudioDeviceTypeAddr& device,
+                                                   bool enabled) {
+    if (enabled) {
+        mDevicesWithSwitchingOff.erase(device);
+    } else {
+        mDevicesWithSwitchingOff.insert(device);
+    }
+}
+
+status_t LoneTrackFollowers::returnToDefaultFormat(const SwAudioOutputCollection& outputs,
+                                                   const sp<DeviceDescriptor>& device) {
+    // A track moved to a direct output restarts on a mixed output once that direct output closes.
+    mOutputControl->closeOutputsWhere([this, &device](const sp<SwAudioOutputDescriptor>& output) {
+        return output->devices().contains(device) && playsMovedTrack(output);
+    });
+    LoneTrackFollower* follower = findFollower(device->type());
+    return follower == nullptr ? NO_ERROR : follower->returnToDefaultFormat(outputs, device);
+}
+
 bool LoneTrackFollowers::onTrackStarted(const SwAudioOutputCollection& outputs,
                                         const sp<SwAudioOutputDescriptor>& output) const {
     const std::optional<LoneMediaTrack> lone = findLoneMediaTrack(outputs, output);
@@ -171,7 +190,11 @@ LoneTrackFollower* LoneTrackFollowers::findFollower(audio_devices_t deviceType) 
 }
 
 LoneTrackFollower* LoneTrackFollowers::findFollower(const DeviceVector& devices) const {
-    return devices.size() == 1 ? findFollower(devices[0]->type()) : nullptr;
+    if (devices.size() != 1 ||
+        mDevicesWithSwitchingOff.count(devices[0]->getDeviceTypeAddr()) != 0) {
+        return nullptr;
+    }
+    return findFollower(devices[0]->type());
 }
 
 }  // namespace android

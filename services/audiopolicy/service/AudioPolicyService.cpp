@@ -149,6 +149,7 @@ BINDER_METHOD_ENTRY(getSurroundFormats) \
 BINDER_METHOD_ENTRY(getReportedSurroundFormats) \
 BINDER_METHOD_ENTRY(getHwOffloadFormatsSupportedForBluetoothMedia) \
 BINDER_METHOD_ENTRY(setSurroundFormatEnabled) \
+BINDER_METHOD_ENTRY(setFormatSwitchingEnabled) \
 BINDER_METHOD_ENTRY(setAssistantServicesUids) \
 BINDER_METHOD_ENTRY(setActiveAssistantServicesUids) \
 BINDER_METHOD_ENTRY(setA11yServicesUids) \
@@ -1438,6 +1439,7 @@ status_t AudioPolicyService::onTransact(
         case TRANSACTION_getSurroundFormats:
         case TRANSACTION_getReportedSurroundFormats:
         case TRANSACTION_setSurroundFormatEnabled:
+        case TRANSACTION_setFormatSwitchingEnabled:
         case TRANSACTION_setAssistantServicesUids:
         case TRANSACTION_setActiveAssistantServicesUids:
         case TRANSACTION_setA11yServicesUids:
