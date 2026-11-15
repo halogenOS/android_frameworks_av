@@ -20,6 +20,8 @@
 #include "AudioPolicyService.h"
 #include "AudioRecordClient.h"
 
+#include <thread>
+
 #include <android/content/AttributionSourceState.h>
 #include <android_media_audiopolicy.h>
 #include <android_media_audio.h>
@@ -228,7 +230,12 @@ Status AudioPolicyService::handleDeviceConfigChange(
     ALOGV("handleDeviceConfigChange()");
     audio_utils::lock_guard _l(mMutex);
     AutoCallerClear acc;
-    status_t status =  mAudioPolicyManager->handleDeviceConfigChange(port, encodedFormat);
+    status_t status = mAudioPolicyManager->handleDeviceConfigChange(
+            port, encodedFormat, [this](std::chrono::milliseconds wait) REQUIRES(mMutex) {
+                mMutex.unlock();
+                std::this_thread::sleep_for(wait);
+                mMutex.lock();
+            });
 
     if (status == NO_ERROR) {
        maybeCheckSpatializer_l();

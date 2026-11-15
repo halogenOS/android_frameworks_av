@@ -626,7 +626,8 @@ audio_policy_dev_state_t AudioPolicyManager::getDeviceConnectionState(audio_devi
 }
 
 status_t AudioPolicyManager::handleDeviceConfigChange(
-        const android::media::audio::common::AudioPort& port, audio_format_t encodedFormat)
+        const android::media::audio::common::AudioPort& port, audio_format_t encodedFormat,
+        const std::function<void(std::chrono::milliseconds)>& waitWithoutPolicyLock)
 {
     if (port.ext.getTag() != AudioPortExt::device) {
         return BAD_VALUE;
@@ -642,12 +643,15 @@ status_t AudioPolicyManager::handleDeviceConfigChange(
     if (!audio_is_output_device(device) && !audio_is_input_device(device)) return BAD_VALUE;
 
     // Check if the device is currently connected
-    DeviceVector deviceList = mAvailableOutputDevices.getDevicesFromType(device);
-    if (deviceList.empty()) {
+    const auto findConnectedDevice = [&]() -> sp<DeviceDescriptor> {
+        DeviceVector deviceList = mAvailableOutputDevices.getDevicesFromType(device);
+        return deviceList.empty() ? nullptr : deviceList.itemAt(0);
+    };
+    sp<DeviceDescriptor> devDesc = findConnectedDevice();
+    if (devDesc == nullptr) {
         // Nothing to do: device is not connected
         return NO_ERROR;
     }
-    sp<DeviceDescriptor> devDesc = deviceList.itemAt(0);
 
     // For offloaded A2DP, Hw modules may have the capability to
     // configure codecs.
@@ -706,7 +710,12 @@ status_t AudioPolicyManager::handleDeviceConfigChange(
     // happens after the actual device switch.
     if (muteWaitMs > 0) {
         ALOGW_IF(MUTE_TIME_MS < muteWaitMs * 2, "%s excessive mute wait %d", __func__, muteWaitMs);
-        usleep(muteWaitMs * 1000);
+        waitWithoutPolicyLock(std::chrono::milliseconds(muteWaitMs));
+        // Other calls into audio policy ran during the wait and can disconnect the device.
+        devDesc = findConnectedDevice();
+        if (devDesc == nullptr) {
+            return NO_ERROR;
+        }
     }
     // Toggle the device state: UNAVAILABLE -> AVAILABLE
     // This will force reading again the device configuration

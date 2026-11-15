@@ -1068,7 +1068,9 @@ TEST_F(AudioPolicyManagerTestWithConfigurationFile, HandleDeviceConfigChange) {
         android::media::AudioPortFw devicePort;
         ASSERT_EQ(OK, mManager->deviceToAudioPort(AUDIO_DEVICE_OUT_BLUETOOTH_A2DP, "" /*address*/,
                                                   "" /*name*/, &devicePort));
-        EXPECT_EQ(NO_ERROR, mManager->handleDeviceConfigChange(devicePort.hal, AUDIO_FORMAT_AAC));
+        EXPECT_EQ(NO_ERROR, mManager->handleDeviceConfigChange(
+                                    devicePort.hal, AUDIO_FORMAT_AAC,
+                                    [](std::chrono::milliseconds /*wait*/) {}));
 
         // As mClient marks isReconfigA2dpSupported to false, device state needs to be toggled for
         // config changes to take effect
