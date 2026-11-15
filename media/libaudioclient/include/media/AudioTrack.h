@@ -34,6 +34,7 @@
 
 #include <chrono>
 #include <string>
+#include <vector>
 
 #include "android/media/BnAudioTrackCallback.h"
 #include "android/media/IAudioTrack.h"
@@ -1233,6 +1234,12 @@ public:
 
             // FIXME enum is faster than strcmp() for parameter 'from'
             status_t restoreTrack_l(const char *from, bool forceRestore = false);
+
+            // Copies the frames released since the last start that the server has not read, for
+            // a streaming track of PCM that plays or is paused and that the server invalidated.
+            // Restoring writes them into the new buffer, so that playback goes on where the
+            // server stopped reading.
+            std::vector<uint8_t> copyUnreadFrames_l();
 
             virtual uint32_t getUnderrunCount_l() const;
 

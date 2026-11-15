@@ -18,6 +18,7 @@
 //#define LOG_NDEBUG 0
 
 #include <atomic>
+#include <utility>
 #include <android-base/macros.h>
 #include <private/media/AudioTrackShared.h>
 #include <utils/Log.h>
@@ -470,6 +471,43 @@ void AudioTrackClientProxy::flush()
 void AudioTrackClientProxy::stop()
 {
     sendStreamingFlushStop(false /* flush */);
+}
+
+std::vector<uint8_t> AudioTrackClientProxy::copyNewestUnreadFrames(size_t frameCount) const
+{
+    const int32_t rear = mCblk->u.mStreaming.mRear;
+    const int32_t front = android_atomic_acquire_load(&mCblk->u.mStreaming.mFront);
+    const size_t unread =
+            std::min<size_t>(frameCount, (Modulo<int32_t>(rear) - front).unsignedValue());
+    std::vector<uint8_t> frames(unread * mFrameSize);
+    const uint32_t first = static_cast<uint32_t>(rear) - static_cast<uint32_t>(unread);
+    for (size_t copied = 0; copied < unread;) {
+        const size_t index = (first + copied) & (mFrameCountP2 - 1);
+        const size_t contiguous = std::min(unread - copied, mFrameCountP2 - index);
+        memcpy(&frames[copied * mFrameSize], &((const char *) mBuffers)[index * mFrameSize],
+                contiguous * mFrameSize);
+        copied += contiguous;
+    }
+    return frames;
+}
+
+uint32_t AudioTrackClientProxy::writeFrames(const std::vector<uint8_t>& frames)
+{
+    const size_t frameCount = frames.size() / mFrameSize;
+    size_t written = 0;
+    while (written < frameCount) {
+        Buffer buffer{.mFrameCount = frameCount - written};
+        if (obtainBuffer(&buffer, &kNonBlocking) != NO_ERROR) {
+            break;
+        }
+        memcpy(buffer.mRaw, &frames[written * mFrameSize], buffer.mFrameCount * mFrameSize);
+        written += buffer.mFrameCount;
+        releaseBuffer(&buffer);
+    }
+    // The frames written fit into the buffer, and the client counts positions as uint32_t.
+    LOG_ALWAYS_FATAL_IF(!std::in_range<uint32_t>(written), "%s: %zu frames written", __func__,
+                        written);
+    return static_cast<uint32_t>(written);
 }
 
 // Sets the client-written mFlush and mStop positions, which control server behavior.

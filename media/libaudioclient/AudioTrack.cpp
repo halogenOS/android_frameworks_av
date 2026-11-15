@@ -2925,6 +2925,8 @@ status_t AudioTrack::restoreTrack_l(const char *from, bool forceRestore)
     const uint32_t originalStartThresholdInFrames = mProxy->getStartThresholdInFrames();
     const uint32_t originalFrameCount = mProxy->frameCount();
 
+    const std::vector<uint8_t> unreadFrames = copyUnreadFrames_l();
+
     // See b/74409267. Connecting to a BT A2DP device supporting multiple codecs
     // causes a lot of churn on the service side, and it can reject starting
     // playback of a previously created track. May also apply to other cases.
@@ -2941,11 +2943,12 @@ retry:
     result = createTrack_l();
 
     if (result == NO_ERROR) {
+        const uint32_t restoredFrames = mProxy->writeFrames(unreadFrames);
         // take the frames that will be lost by track recreation into account in saved position
-        // For streaming tracks, this is the amount we obtained from the user/client
-        // (not the number actually consumed at the server - those are already lost).
+        // For streaming tracks, this is the amount we obtained from the user/client, except the
+        // frames written into the new buffer.
         if (mStaticProxy == 0) {
-            mPosition = mReleased;
+            mPosition = mReleased - Modulo<uint32_t>(restoredFrames);
         }
         // Continue playback from last known position and restore loop.
         if (mStaticProxy != 0) {
@@ -2999,7 +3002,7 @@ retry:
         }
         // server resets to zero so we offset
         mFramesWrittenServerOffset =
-                mStaticProxy.get() != nullptr ? staticPosition : mFramesWritten;
+                mStaticProxy.get() != nullptr ? staticPosition : mFramesWritten - restoredFrames;
         mFramesWrittenAtRestore = mFramesWrittenServerOffset;
     }
     if (result != NO_ERROR) {
@@ -3016,6 +3019,20 @@ retry:
         }
     }
     return result;
+}
+
+std::vector<uint8_t> AudioTrack::copyUnreadFrames_l()
+{
+    // The server reads the buffer of a track until it invalidates the track, so a forced restore
+    // of a valid track copies frames that the server can still play.
+    if (mStaticProxy != 0 || !isPurePcmData_l() ||
+            (mState != STATE_ACTIVE && mState != STATE_PAUSED) ||
+            (mCblk->mFlags & CBLK_INVALID) == 0) {
+        return {};
+    }
+    // Counting from the frames released since the last start leaves out frames flushed before it,
+    // which the server can still have in the buffer.
+    return mProxy->copyNewestUnreadFrames((mReleased - updateAndGetPosition_l()).value());
 }
 
 Modulo<uint32_t> AudioTrack::updateAndGetPosition_l()

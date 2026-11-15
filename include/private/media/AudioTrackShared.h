@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <stdint.h>
 #include <sys/types.h>
+#include <vector>
 
 #include <audio_utils/atomic.h>
 #include <audio_utils/minifloat.h>
@@ -525,6 +526,14 @@ public:
     bool        getStreamEndDone() const;
 
     status_t    waitStreamEndDone(const struct timespec *requested);
+
+    // Copies the newest frameCount frames written to the streaming buffer, oldest first. When the
+    // server has not read that many frames, copies only the frames it has not read.
+    std::vector<uint8_t> copyNewestUnreadFrames(size_t frameCount) const;
+
+    // Writes frames copied by copyNewestUnreadFrames() without blocking, as many as fit, and
+    // returns the number of frames written.
+    uint32_t    writeFrames(const std::vector<uint8_t>& frames);
 
 private:
     PlaybackRateQueue::Mutator   mPlaybackRateMutator;
