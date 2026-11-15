@@ -1555,6 +1555,9 @@ private:
         bool canMoveTrackToDirectOutput(const DeviceVector& devices, audio_session_t session,
                                         const audio_config_base_t& config) const override;
 
+        status_t setSampleRateReportedToApps(const sp<SwAudioOutputDescriptor>& output,
+                                             std::optional<uint32_t> sampleRate) override;
+
         void reopenOutputsWithDevices(
                 const std::map<audio_io_handle_t, DeviceVector>& outputsToReopen);
 

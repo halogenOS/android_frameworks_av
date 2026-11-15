@@ -321,6 +321,12 @@ interface IAudioFlingerService {
      */
     FlushFromFrameSupport getFlushFromFrameSupport(int module, in AudioPortConfig config);
 
+    /** Sets the sample rate that the playback output reports to apps. */
+    void setSampleRateReportedToApps(int /* audio_io_handle_t */ output, int sampleRate);
+
+    /** Makes the playback output report the rate at which the output runs to apps. */
+    void clearSampleRateReportedToApps(int /* audio_io_handle_t */ output);
+
     // When adding a new method, please review and update
     // IAudioFlinger.h AudioFlingerServerAdapter::Delegate::TransactionCode
     // AudioFlinger.cpp AudioFlinger::onTransactWrapper()

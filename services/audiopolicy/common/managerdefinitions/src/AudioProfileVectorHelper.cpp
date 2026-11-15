@@ -482,4 +482,15 @@ status_t findBestMatchingOutputConfig(
     return BAD_VALUE;
 }
 
+std::optional<uint32_t> findHighestPcmSampleRate(const AudioProfileVector &audioProfileVector) {
+    std::optional<uint32_t> highest;
+    for (const sp<AudioProfile> &profile : audioProfileVector) {
+        const SampleRateSet &sampleRates = profile->getSampleRates();
+        if (audio_is_linear_pcm(profile->getFormat()) && !sampleRates.empty()) {
+            highest = std::max(highest.value_or(0), *sampleRates.rbegin());
+        }
+    }
+    return highest;
+}
+
 } // namespace android

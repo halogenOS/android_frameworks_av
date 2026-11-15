@@ -1391,6 +1391,9 @@ public:
     bool invalidateTracksMovedToDirect(audio_session_t sessionId) const final
             EXCLUDES_ThreadBase_Mutex;
 
+    void setSampleRateReportedToApps(std::optional<uint32_t> sampleRate) final
+            EXCLUDES_ThreadBase_Mutex;
+
     std::string getLocalLogHeader() const override;
 
     sp<VolumeInterface> asVolumeInterface() final {
@@ -1507,6 +1510,9 @@ protected:
     int64_t                         mSuspendedFrames; // not reset on standby
 
     audio_channel_mask_t            mMixerChannelMask = AUDIO_CHANNEL_NONE;
+
+    // Set by audio policy, see IAfPlaybackThread::setSampleRateReportedToApps().
+    std::optional<uint32_t> mSampleRateReportedToApps GUARDED_BY(mutex());
 
     // mMasterMute is in both PlaybackThread and in AudioFlinger.  When a
     // PlaybackThread needs to find out if master-muted, it checks it's local

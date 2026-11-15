@@ -68,6 +68,15 @@ bool isTrackOfOtherSessionActive(const SwAudioOutputCollection& outputs,
     return false;
 }
 
+/**
+ * Whether apps read the rate of a stream type from {@code output}: a mixed output whose flags are
+ * at most primary, fast and deep buffer.
+ */
+bool isReadForStreamSampleRate(const sp<SwAudioOutputDescriptor>& output) {
+    return (output->mFlags & ~(AUDIO_OUTPUT_FLAG_PRIMARY | AUDIO_OUTPUT_FLAG_FAST |
+                               AUDIO_OUTPUT_FLAG_DEEP_BUFFER)) == AUDIO_OUTPUT_FLAG_NONE;
+}
+
 }  // namespace
 
 void LoneTrackFollowers::add(std::unique_ptr<LoneTrackFollower> follower) {
@@ -165,6 +174,29 @@ void LoneTrackFollowers::onOutputClosed(audio_io_handle_t output) {
 
 bool LoneTrackFollowers::playsMovedTrack(const sp<SwAudioOutputDescriptor>& output) const {
     return mOutputsOfMovedTracks.count(output->mIoHandle) != 0;
+}
+
+status_t LoneTrackFollowers::updateSampleRateReportedToApps(
+        const sp<SwAudioOutputDescriptor>& output) const {
+    if (!isReadForStreamSampleRate(output)) {
+        return NO_ERROR;
+    }
+    const LoneTrackFollower* follower = findFollower(output->devices());
+    return mOutputControl->setSampleRateReportedToApps(
+            output, follower == nullptr ? std::nullopt
+                                        : follower->findSampleRateReportedToApps(output));
+}
+
+status_t LoneTrackFollowers::updateSampleRatesReportedToApps(
+        const SwAudioOutputCollection& outputs) const {
+    status_t firstError = NO_ERROR;
+    for (size_t i = 0; i < outputs.size(); i++) {
+        const status_t status = updateSampleRateReportedToApps(outputs.valueAt(i));
+        if (firstError == NO_ERROR) {
+            firstError = status;
+        }
+    }
+    return firstError;
 }
 
 std::optional<LoneTrackFollowers::LoneMediaTrack> LoneTrackFollowers::findLoneMediaTrack(

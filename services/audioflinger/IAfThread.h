@@ -667,6 +667,11 @@ public:
     // start again on a mixed output. Returns whether a track was invalidated.
     virtual bool invalidateTracksMovedToDirect(audio_session_t sessionId) const
             EXCLUDES_ThreadBase_Mutex = 0;
+
+    // Sets the sample rate that apps read as the rate of this output, or the rate at which the
+    // thread runs for nullopt. Called by audio policy.
+    virtual void setSampleRateReportedToApps(std::optional<uint32_t> sampleRate)
+            EXCLUDES_ThreadBase_Mutex = 0;
 };
 
 class IAfDirectOutputThread : public virtual IAfPlaybackThread {

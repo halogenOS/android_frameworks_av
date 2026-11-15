@@ -33,6 +33,7 @@
 #include <system/audio_policy.h>
 #include <utils/String8.h>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -406,6 +407,11 @@ public:
             int module,
             const media::audio::common::AudioPortConfig& config,
             media::audio::common::FlushFromFrameSupport* support) = 0;
+
+    // Sets the sample rate that the playback output reports to apps, or the rate at which the
+    // output runs for nullopt.
+    virtual status_t setSampleRateReportedToApps(audio_io_handle_t output,
+                                                 std::optional<uint32_t> sampleRate) = 0;
 };
 
 /**
@@ -530,6 +536,8 @@ public:
             int module,
             const media::audio::common::AudioPortConfig& config,
             media::audio::common::FlushFromFrameSupport *support) override;
+    status_t setSampleRateReportedToApps(audio_io_handle_t output,
+                                         std::optional<uint32_t> sampleRate) override;
 
 private:
     const sp<media::IAudioFlingerService> mDelegate;
@@ -634,6 +642,10 @@ public:
                     media::BnAudioFlingerService::TRANSACTION_resetReferencesForTest,
             GET_FLUSH_FROM_FRAME_SUPPORT =
                     media::BnAudioFlingerService::TRANSACTION_getFlushFromFrameSupport,
+            SET_SAMPLE_RATE_REPORTED_TO_APPS =
+                    media::BnAudioFlingerService::TRANSACTION_setSampleRateReportedToApps,
+            CLEAR_SAMPLE_RATE_REPORTED_TO_APPS =
+                    media::BnAudioFlingerService::TRANSACTION_clearSampleRateReportedToApps,
         };
 
     protected:
@@ -776,6 +788,8 @@ public:
             int module,
             const media::audio::common::AudioPortConfig& config,
             media::audio::common::FlushFromFrameSupport* _aidl_return) override;
+    Status setSampleRateReportedToApps(int32_t output, int32_t sampleRate) override;
+    Status clearSampleRateReportedToApps(int32_t output) override;
 private:
     const sp<AudioFlingerServerAdapter::Delegate> mDelegate;
 };

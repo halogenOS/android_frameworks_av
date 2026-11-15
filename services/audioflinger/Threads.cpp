@@ -2263,6 +2263,15 @@ bool PlaybackThread::invalidateTracksMovedToDirect(audio_session_t sessionId) co
     return invalidated;
 }
 
+void PlaybackThread::setSampleRateReportedToApps(std::optional<uint32_t> sampleRate) {
+    audio_utils::lock_guard _l(mutex());
+    if (mSampleRateReportedToApps == sampleRate) {
+        return;
+    }
+    mSampleRateReportedToApps = sampleRate;
+    sendIoConfigEvent_l(AUDIO_OUTPUT_CONFIG_CHANGED);
+}
+
 // Only Playback Threads invalidate tracks based on portIds, but we keep
 // open the possibility that Record / Capture Threads may eventually use it.
 bool ThreadBase::invalidateTracks_l(std::set<audio_port_handle_t>* portIds) {
@@ -3222,7 +3231,8 @@ void PlaybackThread::ioConfigChanged_l(
         desc = sp<AudioIoDescriptor>::make(mId, patch, false /*isInput*/,
                 mSampleRate, mFormat, mChannelMask,
                 // FIXME AudioFlinger::frameCount(audio_io_handle_t) instead of mNormalFrameCount?
-                mNormalFrameCount, mFrameCount, latency_l());
+                mNormalFrameCount, mFrameCount, latency_l(), AUDIO_PORT_HANDLE_NONE,
+                mSampleRateReportedToApps);
         break;
     case AUDIO_CLIENT_STARTED:
         desc = sp<AudioIoDescriptor>::make(mId, patch, portId);

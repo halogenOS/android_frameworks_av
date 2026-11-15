@@ -244,6 +244,8 @@ BINDER_METHOD_ENTRY(getAudioPolicyConfig) \
 BINDER_METHOD_ENTRY(getAudioMixPort) \
 BINDER_METHOD_ENTRY(resetReferencesForTest) \
 BINDER_METHOD_ENTRY(getFlushFromFrameSupport) \
+BINDER_METHOD_ENTRY(setSampleRateReportedToApps) \
+BINDER_METHOD_ENTRY(clearSampleRateReportedToApps) \
 
 // singleton for Binder Method Statistics for IAudioFlinger
 static auto& getIAudioFlingerStatistics() {
@@ -5187,6 +5189,18 @@ status_t AudioFlinger::getFlushFromFrameSupport(
     return device->getFlushFromFrameSupport(config, support);
 }
 
+status_t AudioFlinger::setSampleRateReportedToApps(audio_io_handle_t output,
+                                                   std::optional<uint32_t> sampleRate) {
+    audio_utils::lock_guard _l(mutex());
+    IAfPlaybackThread* const thread = checkPlaybackThread_l(output);
+    if (thread == nullptr) {
+        ALOGW("%s: unknown output %d", __func__, output);
+        return BAD_VALUE;
+    }
+    thread->setSampleRateReportedToApps(sampleRate);
+    return NO_ERROR;
+}
+
 // ----------------------------------------------------------------------------
 
 status_t AudioFlinger::onTransactWrapper(TransactionCode code,
@@ -5223,6 +5237,8 @@ status_t AudioFlinger::onTransactWrapper(TransactionCode code,
         case TransactionCode::RESET_REFERENCES_FOR_TEST:
         case TransactionCode::SET_PORTS_VOLUME:
         case TransactionCode::GET_FLUSH_FROM_FRAME_SUPPORT:
+        case TransactionCode::SET_SAMPLE_RATE_REPORTED_TO_APPS:
+        case TransactionCode::CLEAR_SAMPLE_RATE_REPORTED_TO_APPS:
             ALOGW("%s: transaction %d received from PID %d",
                   __func__, static_cast<int>(code), IPCThreadState::self()->getCallingPid());
             // return status only for non void methods

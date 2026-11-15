@@ -210,6 +210,11 @@ public:
     // FIXME This API assumes a route, and so should be deprecated.
     static status_t getOutputSamplingRate(uint32_t* samplingRate,
             audio_stream_type_t stream);
+    // The rate that apps read as the native rate of the output of the stream: the rate that audio
+    // policy sets for the output, or the rate at which the output runs.
+    // FIXME This API assumes a route, and so should be deprecated.
+    static status_t getOutputSampleRateReportedToApps(uint32_t* sampleRate,
+            audio_stream_type_t stream);
     // FIXME This API assumes a route, and so should be deprecated.
     static status_t getOutputFrameCount(size_t* frameCount,
             audio_stream_type_t stream);

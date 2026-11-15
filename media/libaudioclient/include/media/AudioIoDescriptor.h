@@ -17,6 +17,7 @@
 #ifndef ANDROID_AUDIO_IO_DESCRIPTOR_H
 #define ANDROID_AUDIO_IO_DESCRIPTOR_H
 
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -53,16 +54,22 @@ public:
             audio_io_handle_t ioHandle, const audio_patch& patch, bool isInput,
             uint32_t samplingRate, audio_format_t format, audio_channel_mask_t channelMask,
             size_t frameCount, size_t frameCountHal, uint32_t latency = 0,
-            audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE) :
+            audio_port_handle_t portId = AUDIO_PORT_HANDLE_NONE,
+            std::optional<uint32_t> sampleRateReportedToApps = std::nullopt) :
             mIoHandle(ioHandle), mPatch(patch), mIsInput(isInput),
             mSamplingRate(samplingRate), mFormat(format), mChannelMask(channelMask),
             mFrameCount(frameCount), mFrameCountHAL(frameCountHal), mLatency(latency),
-            mPortId(portId) {}
+            mPortId(portId), mSampleRateReportedToApps(sampleRateReportedToApps) {}
 
     audio_io_handle_t getIoHandle() const { return mIoHandle; }
     const audio_patch& getPatch() const { return mPatch; }
     bool getIsInput() const { return mIsInput; }
     uint32_t getSamplingRate() const { return mSamplingRate; }
+    // The rate that apps read as the native rate of the output: the rate that audio policy sets
+    // for the output, or the sampling rate.
+    uint32_t getSampleRateReportedToApps() const {
+        return mSampleRateReportedToApps.value_or(mSamplingRate);
+    }
     audio_format_t getFormat() const { return mFormat; }
     audio_channel_mask_t getChannelMask() const { return mChannelMask; }
     size_t getFrameCount() const { return mFrameCount; }
@@ -118,6 +125,7 @@ public:
     const size_t               mFrameCountHAL = 0;
     const uint32_t             mLatency = 0;
     const audio_port_handle_t  mPortId = AUDIO_PORT_HANDLE_NONE;
+    const std::optional<uint32_t> mSampleRateReportedToApps;
 };
 
 

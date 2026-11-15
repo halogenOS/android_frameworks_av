@@ -915,6 +915,17 @@ status_t AudioFlingerClientAdapter::getFlushFromFrameSupport(
             module, config, support));
 }
 
+status_t AudioFlingerClientAdapter::setSampleRateReportedToApps(
+        audio_io_handle_t output, std::optional<uint32_t> sampleRate) {
+    int32_t outputAidl = VALUE_OR_RETURN_STATUS(legacy2aidl_audio_io_handle_t_int32_t(output));
+    if (!sampleRate.has_value()) {
+        return statusTFromBinderStatus(mDelegate->clearSampleRateReportedToApps(outputAidl));
+    }
+    int32_t sampleRateAidl = VALUE_OR_RETURN_STATUS(convertIntegral<int32_t>(*sampleRate));
+    return statusTFromBinderStatus(
+            mDelegate->setSampleRateReportedToApps(outputAidl, sampleRateAidl));
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // AudioFlingerServerAdapter
 AudioFlingerServerAdapter::AudioFlingerServerAdapter(
@@ -1475,6 +1486,21 @@ Status AudioFlingerServerAdapter::getFlushFromFrameSupport(
         FlushFromFrameSupport* _aidl_return) {
     RETURN_BINDER_IF_ERROR(mDelegate->getFlushFromFrameSupport(module, config, _aidl_return));
     return Status::ok();
+}
+
+Status AudioFlingerServerAdapter::setSampleRateReportedToApps(int32_t output, int32_t sampleRate) {
+    audio_io_handle_t outputLegacy =
+            VALUE_OR_RETURN_BINDER(aidl2legacy_int32_t_audio_io_handle_t(output));
+    uint32_t sampleRateLegacy = VALUE_OR_RETURN_BINDER(convertIntegral<uint32_t>(sampleRate));
+    return Status::fromStatusT(
+            mDelegate->setSampleRateReportedToApps(outputLegacy, sampleRateLegacy));
+}
+
+Status AudioFlingerServerAdapter::clearSampleRateReportedToApps(int32_t output) {
+    audio_io_handle_t outputLegacy =
+            VALUE_OR_RETURN_BINDER(aidl2legacy_int32_t_audio_io_handle_t(output));
+    return Status::fromStatusT(
+            mDelegate->setSampleRateReportedToApps(outputLegacy, std::nullopt));
 }
 
 } // namespace android

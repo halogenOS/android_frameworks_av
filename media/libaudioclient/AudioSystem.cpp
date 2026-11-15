@@ -498,6 +498,23 @@ AudioSystem::getOutputSamplingRate(uint32_t* samplingRate, audio_stream_type_t s
     return getSamplingRate(output, samplingRate);
 }
 
+status_t AudioSystem::getOutputSampleRateReportedToApps(uint32_t* sampleRate,
+                                                        audio_stream_type_t streamType) {
+    if (streamType == AUDIO_STREAM_DEFAULT) {
+        streamType = AUDIO_STREAM_MUSIC;
+    }
+    const audio_io_handle_t output = getOutput(streamType);
+    if (output == 0) {
+        return PERMISSION_DENIED;
+    }
+    const sp<AudioIoDescriptor> desc = getIoDescriptor(output);
+    if (desc == nullptr) {
+        return getSamplingRate(output, sampleRate);
+    }
+    *sampleRate = desc->getSampleRateReportedToApps();
+    return NO_ERROR;
+}
+
 status_t AudioSystem::getSamplingRate(audio_io_handle_t ioHandle,
                                       uint32_t* samplingRate) {
     const sp<IAudioFlinger> af = get_audio_flinger();

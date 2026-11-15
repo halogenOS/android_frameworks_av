@@ -123,6 +123,11 @@ public:
         return INVALID_OPERATION;
     }
 
+    status_t setSampleRateReportedToApps(audio_io_handle_t /*output*/,
+                                         std::optional<uint32_t> /*sampleRate*/) override {
+        return NO_ERROR;
+    }
+
     status_t getMmapPolicyInfos(
             media::audio::common::AudioMMapPolicyType /*policyType*/,
             std::vector<media::audio::common::AudioMMapPolicyInfo>* /*policyInfos*/) override {

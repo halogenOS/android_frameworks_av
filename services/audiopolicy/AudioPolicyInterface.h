@@ -748,6 +748,11 @@ public:
     virtual status_t setTracksInternalMute(
             const std::vector<media::TrackInternalMuteInfo>& tracksInternalMute) = 0;
 
+    // Sets the sample rate that the playback output reports to apps, or the rate at which the
+    // output runs for nullopt.
+    virtual status_t setSampleRateReportedToApps(audio_io_handle_t output,
+                                                 std::optional<uint32_t> sampleRate) = 0;
+
     virtual status_t getMmapPolicyInfos(
             media::audio::common::AudioMMapPolicyType policyType,
             std::vector<media::audio::common::AudioMMapPolicyInfo> *policyInfos) = 0;

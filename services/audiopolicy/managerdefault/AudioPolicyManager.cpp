@@ -678,7 +678,7 @@ status_t AudioPolicyManager::handleDeviceConfigChange(
                 devDesc->setEncodedFormat(encodedFormat);
                 nextAudioPortGeneration();
                 mpClientInterface->onAudioPortListUpdate();
-                return NO_ERROR;
+                return mLoneTrackFollowers.updateSampleRatesReportedToApps(mOutputs);
             }
         }
     }
@@ -8870,6 +8870,9 @@ uint32_t AudioPolicyManager::setOutputDevices(const char *caller,
                 ? (delayMs + (outputDesc->latency() / 2)) : delayMs;
         installPatch(__func__, patchHandle, outputDesc.get(), patchBuilder.patch(), actualDelayMs);
     }
+    const status_t rateStatus = mLoneTrackFollowers.updateSampleRateReportedToApps(outputDesc);
+    ALOGW_IF(rateStatus != NO_ERROR, "%s: AudioFlinger failed to set the rate of output %d: %d",
+             __func__, outputDesc->mIoHandle, rateStatus);
 
     // Since the mute is skip, also skip the apply stream volume as that will be applied externally
     if (!skipMuteDelay) {
@@ -10183,15 +10186,20 @@ status_t AudioPolicyManager::reopenOutputAtDefaultFormat(
                    : INVALID_OPERATION;
 }
 
+status_t AudioPolicyManager::setSampleRateReportedToApps(const sp<SwAudioOutputDescriptor>& output,
+                                                         std::optional<uint32_t> sampleRate) {
+    return mpClientInterface->setSampleRateReportedToApps(output->mIoHandle, sampleRate);
+}
+
 status_t AudioPolicyManager::setFormatSwitchingEnabled(const AudioDeviceTypeAddr& device,
                                                        bool enabled) {
     mLoneTrackFollowers.setFormatSwitchingEnabled(device, enabled);
     const sp<DeviceDescriptor> connected = mAvailableOutputDevices.getDevice(
             device.mType, String8(device.getAddress()), AUDIO_FORMAT_DEFAULT);
-    if (enabled || connected == nullptr) {
-        return NO_ERROR;
+    if (!enabled && connected != nullptr) {
+        RETURN_STATUS_IF_ERROR(mLoneTrackFollowers.returnToDefaultFormat(mOutputs, connected));
     }
-    return mLoneTrackFollowers.returnToDefaultFormat(mOutputs, connected);
+    return mLoneTrackFollowers.updateSampleRatesReportedToApps(mOutputs);
 }
 
 DeviceTypeSet AudioPolicyManager::getFormatSwitchingDeviceTypes() const {

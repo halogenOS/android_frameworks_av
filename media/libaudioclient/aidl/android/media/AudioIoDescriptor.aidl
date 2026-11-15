@@ -40,4 +40,6 @@ parcelable AudioIoDescriptor {
      * valid for event AUDIO_CLIENT_STARTED.
      */
     int portId;
+    /** The rate that apps read as the native rate of the output. Only valid for output. */
+    int sampleRateReportedToApps;
 }

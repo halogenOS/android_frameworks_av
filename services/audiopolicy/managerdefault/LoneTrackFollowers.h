@@ -110,6 +110,13 @@ class LoneTrackOutputControl {
      */
     virtual bool canMoveTrackToDirectOutput(const DeviceVector& devices, audio_session_t session,
                                             const audio_config_base_t& config) const = 0;
+
+    /**
+     * Sets the sample rate that {@code output} reports to apps, or the rate at which
+     * {@code output} runs for nullopt.
+     */
+    virtual status_t setSampleRateReportedToApps(const sp<SwAudioOutputDescriptor>& output,
+                                                 std::optional<uint32_t> sampleRate) = 0;
 };
 
 /**
@@ -176,6 +183,16 @@ class LoneTrackFollower {
     virtual status_t returnToDefaultFormat(const SwAudioOutputCollection& /*outputs*/,
                                            const sp<DeviceDescriptor>& /*device*/) {
         return NO_ERROR;
+    }
+
+    /**
+     * Returns the sample rate that {@code output}, a mixed output routed to one device of this
+     * group, reports to apps, so that a player that converts the source it plays makes that
+     * rate. Returns nullopt where {@code output} reports the rate at which it runs.
+     */
+    virtual std::optional<uint32_t> findSampleRateReportedToApps(
+            const sp<SwAudioOutputDescriptor>& /*output*/) const {
+        return std::nullopt;
     }
 };
 
@@ -250,6 +267,21 @@ class LoneTrackFollowers {
      * restarts the track on a mixed output, where mono audio and effects of the output mix apply.
      */
     bool playsMovedTrack(const sp<SwAudioOutputDescriptor>& output) const;
+
+    /**
+     * Sends AudioFlinger the sample rate that {@code output} reports to apps: the rate that the
+     * group handling the device of {@code output} finds, or the rate at which {@code output}
+     * runs. Skips an output from which apps do not read the rate of a stream type. Called
+     * whenever the devices of {@code output} change.
+     */
+    status_t updateSampleRateReportedToApps(const sp<SwAudioOutputDescriptor>& output) const;
+
+    /**
+     * Calls {@link #updateSampleRateReportedToApps} for each of {@code outputs}. Called whenever
+     * the profiles of a device or the switching setting of a device change. Returns the first
+     * error.
+     */
+    status_t updateSampleRatesReportedToApps(const SwAudioOutputCollection& outputs) const;
 
   private:
     /** A media track of linear PCM that plays alone on a device, and the group that handles it. */

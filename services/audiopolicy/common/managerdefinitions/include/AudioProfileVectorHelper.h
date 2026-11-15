@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include <media/AudioProfile.h>
 #include <system/audio.h>
 
@@ -91,6 +93,10 @@ status_t findBestMatchingOutputConfig(
         const std::vector<audio_channel_mask_t> &preferredOutputChannelVector,
         bool preferHigherSamplingRates,
         audio_config_base &bestOutputConfig);
+
+// The highest sample rate of linear PCM in the profile vector, or nullopt when the profiles do not
+// list one.
+std::optional<uint32_t> findHighestPcmSampleRate(const AudioProfileVector &audioProfileVector);
 
 
 } // namespace android

@@ -379,6 +379,15 @@ status_t AudioPolicyService::AudioPolicyClient::setTracksInternalMute(
     return af->setTracksInternalMute(tracksInternalMute);
 }
 
+status_t AudioPolicyService::AudioPolicyClient::setSampleRateReportedToApps(
+        audio_io_handle_t output, std::optional<uint32_t> sampleRate) {
+    sp<IAudioFlinger> af = AudioSystem::get_audio_flinger();
+    if (af == nullptr) {
+        return PERMISSION_DENIED;
+    }
+    return af->setSampleRateReportedToApps(output, sampleRate);
+}
+
 status_t AudioPolicyService::AudioPolicyClient::getMmapPolicyInfos(
         media::audio::common::AudioMMapPolicyType policyType,
         std::vector<media::audio::common::AudioMMapPolicyInfo> *policyInfos) {

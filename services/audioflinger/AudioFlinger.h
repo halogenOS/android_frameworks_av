@@ -288,6 +288,10 @@ private:
             const media::audio::common::AudioPortConfig& config,
             media::audio::common::FlushFromFrameSupport* support) final EXCLUDES_AudioFlinger_Mutex;
 
+    status_t setSampleRateReportedToApps(audio_io_handle_t output,
+                                         std::optional<uint32_t> sampleRate) final
+            EXCLUDES_AudioFlinger_Mutex;
+
     status_t onTransactWrapper(TransactionCode code, const Parcel& data, uint32_t flags,
             const std::function<status_t()>& delegate) final EXCLUDES_AudioFlinger_Mutex;
 

@@ -442,8 +442,11 @@ ConversionResult<sp<AudioIoDescriptor>> aidl2legacy_AudioIoDescriptor_AudioIoDes
     const uint32_t latency = VALUE_OR_RETURN(convertIntegral<uint32_t>(aidl.latency));
     const audio_port_handle_t port_id = VALUE_OR_RETURN(
             aidl2legacy_int32_t_audio_port_handle_t(aidl.portId));
+    const uint32_t sample_rate_reported_to_apps =
+            VALUE_OR_RETURN(convertIntegral<uint32_t>(aidl.sampleRateReportedToApps));
     return sp<AudioIoDescriptor>::make(io_handle, patch, isInput, sampling_rate, format,
-            channel_mask, frame_count, frame_count_hal, latency, port_id);
+            channel_mask, frame_count, frame_count_hal, latency, port_id,
+            sample_rate_reported_to_apps);
 }
 
 ConversionResult<media::AudioIoDescriptor> legacy2aidl_AudioIoDescriptor_AudioIoDescriptor(
@@ -461,6 +464,8 @@ ConversionResult<media::AudioIoDescriptor> legacy2aidl_AudioIoDescriptor_AudioIo
     aidl.frameCountHAL = VALUE_OR_RETURN(convertIntegral<int64_t>(legacy->getFrameCountHAL()));
     aidl.latency = VALUE_OR_RETURN(convertIntegral<int32_t>(legacy->getLatency()));
     aidl.portId = VALUE_OR_RETURN(legacy2aidl_audio_port_handle_t_int32_t(legacy->getPortId()));
+    aidl.sampleRateReportedToApps =
+            VALUE_OR_RETURN(convertIntegral<int32_t>(legacy->getSampleRateReportedToApps()));
     return aidl;
 }
 
