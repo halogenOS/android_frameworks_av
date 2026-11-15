@@ -122,10 +122,10 @@ public:
     // retrieve a device connection status
     virtual audio_policy_dev_state_t getDeviceConnectionState(audio_devices_t device,
                                                               const char *device_address) = 0;
-    // indicate a change in device configuration. Where the outputs of the device reopen at the new
-    // configuration, music is muted first, and waitWithoutPolicyLock is called with the time the
-    // mute needs to propagate down the audio path. Other calls into audio policy run during that
-    // call.
+    // indicate a change in device configuration. The caller mutes music before the call. Where
+    // music plays, waitWithoutPolicyLock is called with the time that mute needs to propagate down
+    // the audio path, before the outputs of the device close. Other calls into audio policy run
+    // during that call.
     virtual status_t handleDeviceConfigChange(
             const android::media::audio::common::AudioPort& port, audio_format_t encodedFormat,
             const std::function<void(std::chrono::milliseconds)>& waitWithoutPolicyLock) = 0;

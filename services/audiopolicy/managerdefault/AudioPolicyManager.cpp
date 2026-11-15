@@ -690,9 +690,6 @@ status_t AudioPolicyManager::handleDeviceConfigChange(
     uint32_t muteWaitMs = 0;
     for (size_t i = 0; i < mOutputs.size(); i++) {
        sp<SwAudioOutputDescriptor> desc = mOutputs.valueAt(i);
-       // mute media strategies to avoid sending the music tail into
-       // the earpiece or headset.
-       // Only for default zone
        if (desc->isStrategyActive(musicStrategy)) {
            uint32_t tempRecommendedMuteDuration = desc->getRecommendedMuteDurationMs();
            uint32_t tempMuteDurationMs = tempRecommendedMuteDuration > 0 ?
@@ -701,15 +698,10 @@ status_t AudioPolicyManager::handleDeviceConfigChange(
                muteWaitMs = tempMuteDurationMs;
            }
        }
-       setStrategyMute(musicStrategy, true, desc);
-       setStrategyMute(musicStrategy, false, desc, MUTE_TIME_MS,
-          mEngine->getOutputDevicesForStrategy(musicStrategy, nullptr, true /*fromCache*/).types());
     }
-    // Wait for the muted audio to propagate down the audio path see checkDeviceMuteStrategies().
-    // We assume that MUTE_TIME_MS is way larger than muteWaitMs so that unmuting still
-    // happens after the actual device switch.
+    // Wait for the music mute of the caller to propagate down the audio path, so that closing the
+    // outputs does not cut off audible music.
     if (muteWaitMs > 0) {
-        ALOGW_IF(MUTE_TIME_MS < muteWaitMs * 2, "%s excessive mute wait %d", __func__, muteWaitMs);
         waitWithoutPolicyLock(std::chrono::milliseconds(muteWaitMs));
         // Other calls into audio policy ran during the wait and can disconnect the device.
         devDesc = findConnectedDevice();
