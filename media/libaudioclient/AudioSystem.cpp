@@ -3246,7 +3246,7 @@ Status AudioSystem::AudioPolicyServiceClient::onVolumeRangeInitRequest() {
 }
 
 Status AudioSystem::AudioPolicyServiceClient::onDeviceFormatRequested(
-        const AudioDevice& device, const AudioConfigBase& trackConfig) {
+        const AudioDevice& device, const AudioConfigBase& trackConfig, int32_t trackPortId) {
     device_format_request_callback cb = NULL;
     {
         std::lock_guard _l(AudioSystem::gMutex);
@@ -3258,7 +3258,9 @@ Status AudioSystem::AudioPolicyServiceClient::onDeviceFormatRequested(
                 aidl2legacy_AudioDeviceTypeAddress(device));
         audio_config_base_t trackConfigLegacy = VALUE_OR_RETURN_BINDER_STATUS(
                 aidl2legacy_AudioConfigBase_audio_config_base_t(trackConfig, false /*isInput*/));
-        cb(deviceLegacy, trackConfigLegacy);
+        audio_port_handle_t trackPortIdLegacy = VALUE_OR_RETURN_BINDER_STATUS(
+                aidl2legacy_int32_t_audio_port_handle_t(trackPortId));
+        cb(deviceLegacy, trackConfigLegacy, trackPortIdLegacy);
     }
     return Status::ok();
 }

@@ -304,9 +304,15 @@ void AudioPolicyService::AudioPolicyClient::onVolumeRangeInitRequest()
 }
 
 void AudioPolicyService::AudioPolicyClient::onDeviceFormatRequested(
-        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig)
+        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig,
+        audio_port_handle_t trackPortId)
 {
-    mAudioPolicyService->onDeviceFormatRequested(device, trackConfig);
+    mAudioPolicyService->onDeviceFormatRequested(device, trackConfig, trackPortId);
+}
+
+void AudioPolicyService::AudioPolicyClient::onTrackStartWaitsEnded()
+{
+    mAudioPolicyService->mTrackStartWaitsEnded.notify_all();
 }
 
 audio_unique_id_t AudioPolicyService::AudioPolicyClient::newAudioUniqueId(audio_unique_id_use_t use)

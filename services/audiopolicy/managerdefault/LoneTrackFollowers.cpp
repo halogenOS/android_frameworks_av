@@ -27,23 +27,29 @@ bool isMediaOfKnownPcmFormat(audio_usage_t usage, const audio_config_base_t& con
            config.sample_rate != 0;
 }
 
+/** A track and the output it plays on. */
+struct TrackOnOutput {
+    sp<SwAudioOutputDescriptor> output;
+    sp<TrackClientDescriptor> track;
+};
+
 /**
- * The track that plays alone on the outputs routed to {@code device}, or null while no track or
+ * The track that plays alone on the outputs routed to {@code device}, or nullopt while no track or
  * several tracks play there.
  */
-sp<TrackClientDescriptor> findLoneTrack(const SwAudioOutputCollection& outputs,
-                                        const sp<DeviceDescriptor>& device) {
-    sp<TrackClientDescriptor> loneTrack;
+std::optional<TrackOnOutput> findLoneTrack(const SwAudioOutputCollection& outputs,
+                                           const sp<DeviceDescriptor>& device) {
+    std::optional<TrackOnOutput> loneTrack;
     for (size_t i = 0; i < outputs.size(); i++) {
         const sp<SwAudioOutputDescriptor>& output = outputs.valueAt(i);
         if (!output->devices().contains(device)) {
             continue;
         }
         for (const sp<TrackClientDescriptor>& client : output->getActiveClients()) {
-            if (loneTrack != nullptr) {
-                return nullptr;
+            if (loneTrack.has_value()) {
+                return std::nullopt;
             }
-            loneTrack = client;
+            loneTrack = TrackOnOutput{output, client};
         }
     }
     return loneTrack;
@@ -116,7 +122,7 @@ status_t LoneTrackFollowers::returnToDefaultFormat(const SwAudioOutputCollection
 }
 
 bool LoneTrackFollowers::onTrackStarted(const SwAudioOutputCollection& outputs,
-                                        const sp<SwAudioOutputDescriptor>& output) const {
+                                        const sp<SwAudioOutputDescriptor>& output) {
     const std::optional<LoneMediaTrack> lone = findLoneMediaTrack(outputs, output);
     if (!lone.has_value()) {
         return false;
@@ -126,14 +132,29 @@ bool LoneTrackFollowers::onTrackStarted(const SwAudioOutputCollection& outputs,
         lone->follower->switchStartingTrackToItsFormat(outputs, output, lone->track)) {
         return true;
     }
-    lone->follower->follow(lone->device, lone->track);
+    if (lone->follower->follow(lone->device, lone->output, lone->track)) {
+        mOutputsOfWaitingTrackStarts[lone->track->portId()] = lone->output->mIoHandle;
+    }
     return false;
+}
+
+bool LoneTrackFollowers::isTrackStartWaiting(audio_port_handle_t portId) const {
+    return mOutputsOfWaitingTrackStarts.count(portId) != 0;
+}
+
+void LoneTrackFollowers::onDeviceFormatRequestDone(audio_port_handle_t portId) {
+    endTrackStartWaitsWhere(
+            [portId](audio_port_handle_t trackPortId, audio_io_handle_t /*trackOutput*/) {
+                return trackPortId == portId;
+            });
 }
 
 void LoneTrackFollowers::onTrackStopped(const SwAudioOutputCollection& outputs,
                                         const sp<SwAudioOutputDescriptor>& output) const {
     if (const std::optional<LoneMediaTrack> lone = findLoneMediaTrack(outputs, output)) {
-        lone->follower->follow(lone->device, lone->track);
+        // The track that is alone now plays already, so its start does not wait.
+        [[maybe_unused]] const bool unusedTrackPlaysAlready =
+                lone->follower->follow(lone->device, lone->output, lone->track);
     }
 }
 
@@ -167,6 +188,10 @@ void LoneTrackFollowers::onOutputPickedForMovedTrack(audio_io_handle_t output) {
 
 void LoneTrackFollowers::onOutputClosed(audio_io_handle_t output) {
     mOutputsOfMovedTracks.erase(output);
+    endTrackStartWaitsWhere(
+            [output](audio_port_handle_t /*trackPortId*/, audio_io_handle_t trackOutput) {
+                return trackOutput == output;
+            });
     for (const std::unique_ptr<LoneTrackFollower>& follower : mFollowers) {
         follower->onOutputClosed(output);
     }
@@ -206,12 +231,21 @@ std::optional<LoneTrackFollowers::LoneMediaTrack> LoneTrackFollowers::findLoneMe
         return std::nullopt;
     }
     const sp<DeviceDescriptor> device = output->devices()[0];
-    const sp<TrackClientDescriptor> loneTrack = findLoneTrack(outputs, device);
-    if (loneTrack == nullptr ||
-        !isMediaOfKnownPcmFormat(loneTrack->attributes().usage, loneTrack->config())) {
+    const std::optional<TrackOnOutput> loneTrack = findLoneTrack(outputs, device);
+    if (!loneTrack.has_value() || !isMediaOfKnownPcmFormat(loneTrack->track->attributes().usage,
+                                                           loneTrack->track->config())) {
         return std::nullopt;
     }
-    return LoneMediaTrack{follower, device, loneTrack};
+    return LoneMediaTrack{follower, device, loneTrack->output, loneTrack->track};
+}
+
+void LoneTrackFollowers::endTrackStartWaitsWhere(
+        const std::function<bool(audio_port_handle_t, audio_io_handle_t)>& matches) {
+    if (std::erase_if(mOutputsOfWaitingTrackStarts, [&matches](const auto& start) {
+            return matches(start.first, start.second);
+        }) != 0) {
+        mOutputControl->onTrackStartWaitsEnded();
+    }
 }
 
 bool LoneTrackFollowers::mayMoveTrack(const sp<DeviceDescriptor>& device, audio_session_t session,

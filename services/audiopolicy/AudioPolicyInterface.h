@@ -419,6 +419,21 @@ public:
     // The output device types that audio policy switches to the format of a lone media track.
     virtual DeviceTypeSet getFormatSwitchingDeviceTypes() const = 0;
 
+    // Whether the start of the track portId waits until the format request for the track is done,
+    // or until the output of the track closes. The caller of startOutput waits while it does,
+    // then reads the volume of the track with getStartedTrackVolume.
+    virtual bool isTrackStartWaiting(audio_port_handle_t portId) const = 0;
+
+    // Reads the volume and the mute of the started track portId, as startOutput returns them.
+    // Returns DEAD_OBJECT where the output of the track closed after the start, so that the client
+    // creates the track again at once.
+    virtual status_t getStartedTrackVolume(audio_port_handle_t portId, float* volume,
+                                           bool* muted) = 0;
+
+    // Called when the format request sent through onDeviceFormatRequested for the track portId is
+    // done: the device runs at the format the track needs, or the request failed.
+    virtual void onDeviceFormatRequestDone(audio_port_handle_t portId) = 0;
+
     virtual bool     isHapticPlaybackSupported() = 0;
 
     virtual bool     isUltrasoundSupported() = 0;
@@ -725,9 +740,14 @@ public:
     virtual void onVolumeRangeInitRequest() = 0;
 
     // Asks AudioService, which connects the output device, to switch the device to the format of
-    // the media track that plays alone on it.
+    // the media track trackPortId that plays alone on it. AudioPolicyInterface
+    // onDeviceFormatRequestDone gets trackPortId once the request is done.
     virtual void onDeviceFormatRequested(const AudioDeviceTypeAddr& device,
-                                         const audio_config_base_t& trackConfig) = 0;
+                                         const audio_config_base_t& trackConfig,
+                                         audio_port_handle_t trackPortId) = 0;
+
+    // Called when the start of one or more tracks stops waiting, as isTrackStartWaiting() reports.
+    virtual void onTrackStartWaitsEnded() = 0;
 
     // Used to notify the sound trigger module that an audio capture is about to
     // take place. This should typically result in any active recognition

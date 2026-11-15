@@ -52,7 +52,10 @@ oneway interface IAudioPolicyServiceClient {
      void onVolumeRangeInitRequest();
      /**
       * Asks the client that connects the output device, such as a Bluetooth A2DP headset, to
-      * switch the device to the format of the media track that plays alone on it.
+      * switch the device to the format of the media track that plays alone on it. The client
+      * reports through IAudioPolicyService onDeviceFormatRequestDone with trackPortId, the port ID
+      * of that track, once the request is done.
       */
-     void onDeviceFormatRequested(in AudioDevice device, in AudioConfigBase trackConfig);
+     void onDeviceFormatRequested(in AudioDevice device, in AudioConfigBase trackConfig,
+             int trackPortId);
 }

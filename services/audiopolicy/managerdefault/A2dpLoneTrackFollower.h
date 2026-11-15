@@ -26,9 +26,17 @@ class A2dpLoneTrackFollower : public LoneTrackFollower {
 
     const DeviceTypeSet& deviceTypes() const override { return getAudioDeviceOutAllA2dpSet(); }
 
-    void follow(const sp<DeviceDescriptor>& device,
+    /**
+     * Sends the request on every start, so that the Bluetooth stack decides the format. Only a
+     * track whose format differs from the format of its output waits, since the output reopens
+     * at the new format of the codec.
+     */
+    bool follow(const sp<DeviceDescriptor>& device, const sp<SwAudioOutputDescriptor>& output,
                 const sp<TrackClientDescriptor>& track) override {
-        mClient->onDeviceFormatRequested(device->getDeviceTypeAddr(), track->config());
+        mClient->onDeviceFormatRequested(device->getDeviceTypeAddr(), track->config(),
+                                         track->portId());
+        return output->getSamplingRate() != track->config().sample_rate ||
+               output->getFormat() != track->config().format;
     }
 
     /**

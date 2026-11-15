@@ -151,6 +151,7 @@ BINDER_METHOD_ENTRY(getHwOffloadFormatsSupportedForBluetoothMedia) \
 BINDER_METHOD_ENTRY(setSurroundFormatEnabled) \
 BINDER_METHOD_ENTRY(setFormatSwitchingEnabled) \
 BINDER_METHOD_ENTRY(getFormatSwitchingDeviceTypes) \
+BINDER_METHOD_ENTRY(onDeviceFormatRequestDone) \
 BINDER_METHOD_ENTRY(setAssistantServicesUids) \
 BINDER_METHOD_ENTRY(setActiveAssistantServicesUids) \
 BINDER_METHOD_ENTRY(setA11yServicesUids) \
@@ -585,17 +586,27 @@ void AudioPolicyService::doOnVolumeRangeInitRequest()
 }
 
 void AudioPolicyService::onDeviceFormatRequested(const AudioDeviceTypeAddr& device,
-                                                 const audio_config_base_t& trackConfig)
+                                                 const audio_config_base_t& trackConfig,
+                                                 audio_port_handle_t trackPortId)
 {
-    mOutputCommandThread->deviceFormatRequestedCommand(device, trackConfig);
+    mOutputCommandThread->deviceFormatRequestedCommand(device, trackConfig, trackPortId);
 }
 
 void AudioPolicyService::doOnDeviceFormatRequested(const AudioDeviceTypeAddr& device,
-                                                   const audio_config_base_t& trackConfig)
+                                                   const audio_config_base_t& trackConfig,
+                                                   audio_port_handle_t trackPortId)
 {
-    audio_utils::lock_guard _l(mNotificationClientsMutex);
-    for (size_t i = 0; i < mNotificationClients.size(); i++) {
-        mNotificationClients.valueAt(i)->onDeviceFormatRequested(device, trackConfig);
+    bool sent = false;
+    {
+        audio_utils::lock_guard _l(mNotificationClientsMutex);
+        for (size_t i = 0; i < mNotificationClients.size(); i++) {
+            sent |= mNotificationClients.valueAt(i)->onDeviceFormatRequested(device, trackConfig,
+                                                                              trackPortId);
+        }
+    }
+    if (!sent) {
+        audio_utils::lock_guard _l(mMutex);
+        mAudioPolicyManager->onDeviceFormatRequestDone(trackPortId);
     }
 }
 
@@ -849,22 +860,26 @@ void AudioPolicyService::NotificationClient::onVolumeRangeInitRequest()
     }
 }
 
-void AudioPolicyService::NotificationClient::onDeviceFormatRequested(
-        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig)
+bool AudioPolicyService::NotificationClient::onDeviceFormatRequested(
+        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig,
+        audio_port_handle_t trackPortId)
 {
-    if (mAudioPolicyServiceClient != 0 && isServiceUid(mUid)) {
-        status_t status = [&]() -> status_t {
-            AudioDevice deviceAidl =
-                    VALUE_OR_RETURN_STATUS(legacy2aidl_AudioDeviceTypeAddress(device));
-            AudioConfigBase trackConfigAidl = VALUE_OR_RETURN_STATUS(
-                    legacy2aidl_audio_config_base_t_AudioConfigBase(
-                            trackConfig, false /*isInput*/));
-            return aidl_utils::statusTFromBinderStatus(
-                    mAudioPolicyServiceClient->onDeviceFormatRequested(deviceAidl,
-                                                                       trackConfigAidl));
-        }();
-        ALOGW_IF(status != OK, "onDeviceFormatRequested() failed: %d", status);
+    if (mAudioPolicyServiceClient == 0 || !isServiceUid(mUid)) {
+        return false;
     }
+    status_t status = [&]() -> status_t {
+        AudioDevice deviceAidl =
+                VALUE_OR_RETURN_STATUS(legacy2aidl_AudioDeviceTypeAddress(device));
+        AudioConfigBase trackConfigAidl = VALUE_OR_RETURN_STATUS(
+                legacy2aidl_audio_config_base_t_AudioConfigBase(trackConfig, false /*isInput*/));
+        int32_t trackPortIdAidl =
+                VALUE_OR_RETURN_STATUS(legacy2aidl_audio_port_handle_t_int32_t(trackPortId));
+        return aidl_utils::statusTFromBinderStatus(
+                mAudioPolicyServiceClient->onDeviceFormatRequested(deviceAidl, trackConfigAidl,
+                                                                   trackPortIdAidl));
+    }();
+    ALOGW_IF(status != OK, "onDeviceFormatRequested() failed: %d", status);
+    return status == OK;
 }
 
 void AudioPolicyService::binderDied(const wp<IBinder>& who) {
@@ -1442,6 +1457,7 @@ status_t AudioPolicyService::onTransact(
         case TRANSACTION_setSurroundFormatEnabled:
         case TRANSACTION_setFormatSwitchingEnabled:
         case TRANSACTION_getFormatSwitchingDeviceTypes:
+        case TRANSACTION_onDeviceFormatRequestDone:
         case TRANSACTION_setAssistantServicesUids:
         case TRANSACTION_setActiveAssistantServicesUids:
         case TRANSACTION_setA11yServicesUids:
@@ -2147,7 +2163,8 @@ bool AudioPolicyService::AudioCommandThread::threadLoop()
                         break;
                     }
                     ul.unlock();
-                    svc->doOnDeviceFormatRequested(data->mDevice, data->mTrackConfig);
+                    svc->doOnDeviceFormatRequested(data->mDevice, data->mTrackConfig,
+                                                   data->mTrackPortId);
                     ul.lock();
                     } break;
 
@@ -2476,11 +2493,13 @@ void AudioPolicyService::AudioCommandThread::volRangeInitReqCommand()
 }
 
 void AudioPolicyService::AudioCommandThread::deviceFormatRequestedCommand(
-        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig)
+        const AudioDeviceTypeAddr& device, const audio_config_base_t& trackConfig,
+        audio_port_handle_t trackPortId)
 {
     auto data = sp<DeviceFormatRequestedData>::make();
     data->mDevice = device;
     data->mTrackConfig = trackConfig;
+    data->mTrackPortId = trackPortId;
     auto command = sp<AudioCommand>::make(DEVICE_FORMAT_REQUESTED, false, data);
     ALOGV("AudioCommandThread() adding device format request");
     sendCommand(command);

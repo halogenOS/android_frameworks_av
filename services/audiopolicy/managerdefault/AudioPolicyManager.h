@@ -435,6 +435,13 @@ public:
 
         DeviceTypeSet getFormatSwitchingDeviceTypes() const override;
 
+        bool isTrackStartWaiting(audio_port_handle_t portId) const override;
+
+        status_t getStartedTrackVolume(audio_port_handle_t portId, float* volume,
+                                       bool* muted) override;
+
+        void onDeviceFormatRequestDone(audio_port_handle_t portId) override;
+
         virtual status_t getHwOffloadFormatsSupportedForBluetoothMedia(
                     audio_devices_t device, std::vector<audio_format_t> *formats);
 
@@ -1558,6 +1565,13 @@ private:
 
         status_t setSampleRateReportedToApps(const sp<SwAudioOutputDescriptor>& output,
                                              std::optional<uint32_t> sampleRate) override;
+
+        void onTrackStartWaitsEnded() override;
+
+        // Reads the volume and the mute of client, a track started on outputDesc.
+        void readTrackVolume(const sp<SwAudioOutputDescriptor>& outputDesc,
+                             const sp<TrackClientDescriptor>& client, float* volume,
+                             bool* muted) const;
 
         void reopenOutputsWithDevices(
                 const std::map<audio_io_handle_t, DeviceVector>& outputsToReopen);

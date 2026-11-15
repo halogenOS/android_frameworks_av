@@ -687,10 +687,16 @@ status_t AudioPolicyManager::handleDeviceConfigChange(
         }
     }
     auto musicStrategy = streamToStrategy(AUDIO_STREAM_MUSIC, /* uid= */0);
+    // A track whose start waits plays nothing yet, so its music has no audio to cut off.
+    const auto isMusicPlaying = [&](const sp<TrackClientDescriptor>& client) {
+        return client->strategy() == musicStrategy &&
+               !mLoneTrackFollowers.isTrackStartWaiting(client->portId());
+    };
     uint32_t muteWaitMs = 0;
     for (size_t i = 0; i < mOutputs.size(); i++) {
        sp<SwAudioOutputDescriptor> desc = mOutputs.valueAt(i);
-       if (desc->isStrategyActive(musicStrategy)) {
+       const TrackClientVector& clients = desc->getActiveClients();
+       if (std::any_of(clients.begin(), clients.end(), isMusicPlaying)) {
            uint32_t tempRecommendedMuteDuration = desc->getRecommendedMuteDurationMs();
            uint32_t tempMuteDurationMs = tempRecommendedMuteDuration > 0 ?
                         tempRecommendedMuteDuration : desc->latency() * 4;
@@ -2666,16 +2672,7 @@ status_t AudioPolicyManager::startOutput(
             updateClientsInternalMute(outputDesc);
         }
 
-        const auto& attr = client->attributes();
-        if (attr.usage == AUDIO_USAGE_CALL_ASSISTANT
-                || attr.usage == AUDIO_USAGE_VIRTUAL_SOURCE) {
-            // Audio patch and call assistant volume are always max
-            *volume = 1.f;
-            *muted = false;
-        } else {
-            *volume = outputDesc->getVolumeAmpl(client->volumeSource());
-            *muted = outputDesc->isMutedByGroup(client->volumeSource());
-        }
+        readTrackVolume(outputDesc, client, volume, muted);
         if (mLoneTrackFollowers.onTrackStarted(mOutputs, outputDesc)) {
             // The start succeeds, so that every client sees the invalidated track while it plays,
             // as on a change of routing: it creates the track again, on the output chosen for it.
@@ -2684,6 +2681,21 @@ status_t AudioPolicyManager::startOutput(
     }
 
     return status;
+}
+
+void AudioPolicyManager::readTrackVolume(const sp<SwAudioOutputDescriptor>& outputDesc,
+                                         const sp<TrackClientDescriptor>& client, float* volume,
+                                         bool* muted) const {
+    const auto& attr = client->attributes();
+    if (attr.usage == AUDIO_USAGE_CALL_ASSISTANT
+            || attr.usage == AUDIO_USAGE_VIRTUAL_SOURCE) {
+        // Audio patch and call assistant volume are always max
+        *volume = 1.f;
+        *muted = false;
+    } else {
+        *volume = outputDesc->getVolumeAmpl(client->volumeSource());
+        *muted = outputDesc->isMutedByGroup(client->volumeSource());
+    }
 }
 
 bool AudioPolicyManager::isLeUnicastActive() const {
@@ -10205,6 +10217,28 @@ status_t AudioPolicyManager::setFormatSwitchingEnabled(const AudioDeviceTypeAddr
 
 DeviceTypeSet AudioPolicyManager::getFormatSwitchingDeviceTypes() const {
     return mLoneTrackFollowers.deviceTypes();
+}
+
+bool AudioPolicyManager::isTrackStartWaiting(audio_port_handle_t portId) const {
+    return mLoneTrackFollowers.isTrackStartWaiting(portId);
+}
+
+status_t AudioPolicyManager::getStartedTrackVolume(audio_port_handle_t portId, float* volume,
+                                                   bool* muted) {
+    const sp<SwAudioOutputDescriptor> outputDesc = mOutputs.getOutputForClient(portId);
+    if (outputDesc == nullptr) {
+        return DEAD_OBJECT;
+    }
+    readTrackVolume(outputDesc, outputDesc->getClient(portId), volume, muted);
+    return NO_ERROR;
+}
+
+void AudioPolicyManager::onDeviceFormatRequestDone(audio_port_handle_t portId) {
+    mLoneTrackFollowers.onDeviceFormatRequestDone(portId);
+}
+
+void AudioPolicyManager::onTrackStartWaitsEnded() {
+    mpClientInterface->onTrackStartWaitsEnded();
 }
 
 void AudioPolicyManager::reopenOutputsWithDevices(

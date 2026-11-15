@@ -6,6 +6,7 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -117,6 +118,9 @@ class LoneTrackOutputControl {
      */
     virtual status_t setSampleRateReportedToApps(const sp<SwAudioOutputDescriptor>& output,
                                                  std::optional<uint32_t> sampleRate) = 0;
+
+    /** Called when the start of one or more tracks stops waiting for the format of its device. */
+    virtual void onTrackStartWaitsEnded() = 0;
 };
 
 /**
@@ -131,12 +135,18 @@ class LoneTrackFollower {
     virtual const DeviceTypeSet& deviceTypes() const = 0;
 
     /**
-     * Switches {@code device} to the format of {@code track} where the device takes that format
-     * while {@code track} plays. Called when {@code track}, a media track of linear PCM, is the
-     * only track playing on {@code device}.
+     * Switches {@code device} to the format of {@code track} where the device supports that format
+     * while {@code track} plays on {@code output}. Called when {@code track}, a media track of
+     * linear PCM, is the only track playing on {@code device}. Returns whether a start of
+     * {@code track} waits until the request for that format is done, which
+     * LoneTrackFollowers#onDeviceFormatRequestDone reports, so that the track starts on the output
+     * reopened at that format.
      */
-    virtual void follow(const sp<DeviceDescriptor>& /*device*/,
-                        const sp<TrackClientDescriptor>& /*track*/) {}
+    virtual bool follow(const sp<DeviceDescriptor>& /*device*/,
+                        const sp<SwAudioOutputDescriptor>& /*output*/,
+                        const sp<TrackClientDescriptor>& /*track*/) {
+        return false;
+    }
 
     /**
      * Returns whether {@code track} moves to an output that plays the format of {@code track},
@@ -230,9 +240,19 @@ class LoneTrackFollowers {
      * Called once a track started on {@code output}, one of {@code outputs}. Returns whether
      * that track moves to an output that plays its format, which needs the track invalidated so
      * that the client creates it again. Only a track that {@link #mayMoveTrack} accepts moves.
+     * The start of a track that is still on {@code output} waits where the group asks for it.
      */
     bool onTrackStarted(const SwAudioOutputCollection& outputs,
-                        const sp<SwAudioOutputDescriptor>& output) const;
+                        const sp<SwAudioOutputDescriptor>& output);
+
+    /**
+     * Whether the start of the track {@code portId} waits until the format request for the track
+     * is done, or until the output of the track closes.
+     */
+    bool isTrackStartWaiting(audio_port_handle_t portId) const;
+
+    /** Ends the wait of the start of the track {@code portId}, whose format request is done. */
+    void onDeviceFormatRequestDone(audio_port_handle_t portId);
 
     /** Called once a track stopped on {@code output}, one of {@code outputs}. */
     void onTrackStopped(const SwAudioOutputCollection& outputs,
@@ -259,7 +279,10 @@ class LoneTrackFollowers {
      */
     void onOutputPickedForMovedTrack(audio_io_handle_t output);
 
-    /** Called when audio policy closes {@code output}. */
+    /**
+     * Called when audio policy closes {@code output}. Ends the wait of the start of each track on
+     * {@code output}.
+     */
     void onOutputClosed(audio_io_handle_t output);
 
     /**
@@ -284,12 +307,23 @@ class LoneTrackFollowers {
     status_t updateSampleRatesReportedToApps(const SwAudioOutputCollection& outputs) const;
 
   private:
-    /** A media track of linear PCM that plays alone on a device, and the group that handles it. */
+    /**
+     * A media track of linear PCM that plays alone on a device, the output it plays on, and the
+     * group that handles the device.
+     */
     struct LoneMediaTrack {
         LoneTrackFollower* follower;
         sp<DeviceDescriptor> device;
+        sp<SwAudioOutputDescriptor> output;
         sp<TrackClientDescriptor> track;
     };
+
+    /**
+     * Ends the wait of the start of each track whose port ID and output {@code matches}, and
+     * notifies audio policy where a wait ends.
+     */
+    void endTrackStartWaitsWhere(
+            const std::function<bool(audio_port_handle_t, audio_io_handle_t)>& matches);
 
     std::optional<LoneMediaTrack> findLoneMediaTrack(
             const SwAudioOutputCollection& outputs,
@@ -318,6 +352,11 @@ class LoneTrackFollowers {
     std::set<audio_io_handle_t> mOutputsOfMovedTracks;
     /** Devices that are not switched to the format of a lone track by the group handling them. */
     std::set<AudioDeviceTypeAddr> mDevicesWithSwitchingOff;
+    /**
+     * The output of each track whose start waits until the format request for the track is done,
+     * by port ID of the track.
+     */
+    std::map<audio_port_handle_t, audio_io_handle_t> mOutputsOfWaitingTrackStarts;
 };
 
 }  // namespace android

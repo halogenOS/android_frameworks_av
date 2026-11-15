@@ -89,7 +89,8 @@ typedef void (*record_config_callback)(int event,
 typedef void (*routing_callback)();
 typedef void (*vol_range_init_req_callback)();
 typedef void (*device_format_request_callback)(const AudioDeviceTypeAddr& device,
-                                               const audio_config_base_t& trackConfig);
+                                               const audio_config_base_t& trackConfig,
+                                               audio_port_handle_t trackPortId);
 
 class CaptureStateListenerImpl;
 class IAudioFlinger;
@@ -1005,7 +1006,8 @@ public:
         binder::Status onVolumeRangeInitRequest();
         binder::Status onDeviceFormatRequested(
                 const media::audio::common::AudioDevice& device,
-                const media::audio::common::AudioConfigBase& trackConfig) override;
+                const media::audio::common::AudioConfigBase& trackConfig,
+                int32_t trackPortId) override;
 
     private:
         mutable std::mutex mMutex;

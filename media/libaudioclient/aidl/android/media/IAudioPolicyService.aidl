@@ -368,6 +368,14 @@ interface IAudioPolicyService {
     /** The output device types that audio policy switches to the format of a lone media track. */
     AudioDeviceDescription[] getFormatSwitchingDeviceTypes();
 
+    /**
+     * Reports that the format request sent through IAudioPolicyServiceClient
+     * onDeviceFormatRequested for the track trackPortId is done: the device runs at the format the
+     * track needs, or the request failed. A start of that track that waited for the request then
+     * goes on.
+     */
+    void onDeviceFormatRequestDone(int trackPortId);
+
     void setAssistantServicesUids(in int[] /* uid_t[] */ uids);
 
     void setActiveAssistantServicesUids(in int[] /* uid_t[] */ activeUids);

@@ -254,6 +254,7 @@ public:
     binder::Status setFormatSwitchingEnabled(const AudioDevice& device, bool enabled) override;
     binder::Status getFormatSwitchingDeviceTypes(
             std::vector<AudioDeviceDescription>* _aidl_return) override;
+    binder::Status onDeviceFormatRequestDone(int32_t trackPortId) override;
     binder::Status setAssistantServicesUids(const std::vector<int32_t>& uids) override;
     binder::Status setActiveAssistantServicesUids(const std::vector<int32_t>& activeUids) override;
     binder::Status setA11yServicesUids(const std::vector<int32_t>& uids) override;
@@ -457,9 +458,12 @@ public:
     void doOnVolumeRangeInitRequest();
 
     void onDeviceFormatRequested(const AudioDeviceTypeAddr& device,
-                                 const audio_config_base_t& trackConfig);
+                                 const audio_config_base_t& trackConfig,
+                                 audio_port_handle_t trackPortId);
+    // Sends the request to the clients. Where no client gets it, the request is done at once.
     void doOnDeviceFormatRequested(const AudioDeviceTypeAddr& device,
-                                   const audio_config_base_t& trackConfig);
+                                   const audio_config_base_t& trackConfig,
+                                   audio_port_handle_t trackPortId);
 
     /**
      * Spatializer SpatializerPolicyCallback implementation.
@@ -715,7 +719,8 @@ private:
                     void        volRangeInitReqCommand();
                     void        deviceFormatRequestedCommand(
                                                     const AudioDeviceTypeAddr& device,
-                                                    const audio_config_base_t& trackConfig);
+                                                    const audio_config_base_t& trackConfig,
+                                                    audio_port_handle_t trackPortId);
 
                     nsecs_t     insertCommand_l(AudioCommand *command, int delayMs = 0);
     private:
@@ -840,6 +845,7 @@ private:
         public:
             AudioDeviceTypeAddr mDevice;
             audio_config_base_t mTrackConfig;
+            audio_port_handle_t mTrackPortId;
         };
 
         class SetEffectSuspendedData : public AudioCommandData {
@@ -983,7 +989,10 @@ private:
         virtual void onVolumeRangeInitRequest();
 
         void onDeviceFormatRequested(const AudioDeviceTypeAddr& device,
-                                     const audio_config_base_t& trackConfig) override;
+                                     const audio_config_base_t& trackConfig,
+                                     audio_port_handle_t trackPortId) override;
+
+        void onTrackStartWaitsEnded() override;
 
         virtual audio_unique_id_t newAudioUniqueId(audio_unique_id_use_t use);
 
@@ -1049,9 +1058,11 @@ private:
                                                     audio_source_t source);
                             void      onRoutingUpdated();
                             void      onVolumeRangeInitRequest();
-                            void      onDeviceFormatRequested(
+                            // Returns whether this client gets the request.
+                            bool      onDeviceFormatRequested(
                                                     const AudioDeviceTypeAddr& device,
-                                                    const audio_config_base_t& trackConfig);
+                                                    const audio_config_base_t& trackConfig,
+                                                    audio_port_handle_t trackPortId);
                             void      setAudioPortCallbacksEnabled(bool enabled);
                             void setAudioVolumeGroupCallbacksEnabled(bool enabled);
 
@@ -1171,6 +1182,8 @@ private:
     sp<AudioCommandThread> mOutputCommandThread;    // process stop and release output
     AudioPolicyInterface *mAudioPolicyManager;
     AudioPolicyClient *mAudioPolicyClient;
+    // Notified with mMutex held when the start of a track stops waiting
+    audio_utils::condition_variable mTrackStartWaitsEnded;
     std::vector<audio_usage_t> mSupportedSystemUsages;
 
     mutable audio_utils::mutex mNotificationClientsMutex{

@@ -587,11 +587,18 @@ Status AudioPolicyService::startOutput(
             ALOGW("Failed to add effects on session %d", client->session);
         }
     }
-    audio_utils::lock_guard _l(mMutex);
+    audio_utils::unique_lock ul(mMutex);
     AutoCallerClear acc;
     float volume;
     bool muted;
     status_t status = mAudioPolicyManager->startOutput(portId, &volume, &muted);
+    if (status == NO_ERROR) {
+        // The start of a lone track waits until its device runs at the format requested for the
+        // track. Volume and mute can change during the wait, so they are read after it.
+        mTrackStartWaitsEnded.wait(
+                ul, [this, portId] { return !mAudioPolicyManager->isTrackStartWaiting(portId); });
+        status = mAudioPolicyManager->getStartedTrackVolume(portId, &volume, &muted);
+    }
     if (status == NO_ERROR) {
         //TODO b/257922898: decide if/how we need to handle attributes update when playback starts
         // or during playback
@@ -2423,6 +2430,18 @@ Status AudioPolicyService::getFormatSwitchingDeviceTypes(
             VALUE_OR_RETURN_BINDER_STATUS(convertContainer<std::vector<AudioDeviceDescription>>(
                     mAudioPolicyManager->getFormatSwitchingDeviceTypes(),
                     legacy2aidl_audio_devices_t_AudioDeviceDescription));
+    return Status::ok();
+}
+
+Status AudioPolicyService::onDeviceFormatRequestDone(int32_t trackPortIdAidl) {
+    audio_port_handle_t trackPortId = VALUE_OR_RETURN_BINDER_STATUS(
+            aidl2legacy_int32_t_audio_port_handle_t(trackPortIdAidl));
+    if (mAudioPolicyManager == NULL) {
+        return binderStatusFromStatusT(NO_INIT);
+    }
+    audio_utils::lock_guard _l(mMutex);
+    AutoCallerClear acc;
+    mAudioPolicyManager->onDeviceFormatRequestDone(trackPortId);
     return Status::ok();
 }
 

@@ -93,7 +93,9 @@ public:
     void onRoutingUpdated() override { }
     void onVolumeRangeInitRequest() override { }
     void onDeviceFormatRequested(const AudioDeviceTypeAddr& device __unused,
-                                 const audio_config_base_t& trackConfig __unused) override { }
+                                 const audio_config_base_t& trackConfig __unused,
+                                 audio_port_handle_t trackPortId __unused) override { }
+    void onTrackStartWaitsEnded() override { }
     void setEffectSuspended(int effectId __unused,
                             audio_session_t sessionId __unused,
                             bool suspended __unused) {}
