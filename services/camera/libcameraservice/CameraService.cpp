@@ -679,14 +679,74 @@ void CameraService::onTorchStatusChanged(const std::string& cameraId,
                 cameraId.c_str());
         return;
     }
-    Mutex::Autolock al(mTorchStatusMutex);
-    onTorchStatusChangedLocked(cameraId, newStatus, systemCameraKind);
+    onTorchStatusChanged(cameraId, newStatus, systemCameraKind);
 }
 
 void CameraService::onTorchStatusChanged(const std::string& cameraId,
         TorchModeStatus newStatus, SystemCameraKind systemCameraKind) {
+    {
+        Mutex::Autolock al(mTorchStatusMutex);
+        onTorchStatusChangedLocked(cameraId, newStatus, systemCameraKind);
+    }
+    if (newStatus == TorchModeStatus::AVAILABLE_OFF) {
+        releaseLogicalCameraTorches(cameraId);
+    }
+}
+
+void CameraService::releaseLogicalCameraTorches(const std::string& cameraId) {
+    auto logicalCameras = getPresentLogicalCameras(cameraId);
     Mutex::Autolock al(mTorchStatusMutex);
-    onTorchStatusChangedLocked(cameraId, newStatus, systemCameraKind);
+    for (const auto& logicalCamera : logicalCameras) {
+        if (canMarkLogicalCameraTorchAvailableLocked(logicalCamera)) {
+            onTorchStatusChangedLocked(logicalCamera.id, TorchModeStatus::AVAILABLE_OFF,
+                    logicalCamera.systemCameraKind);
+        }
+    }
+}
+
+std::vector<CameraService::PresentLogicalCamera> CameraService::getPresentLogicalCameras(
+        const std::string& cameraId) {
+    std::vector<std::pair<std::string, std::shared_ptr<CameraState>>> logicalCameraStates;
+    {
+        Mutex::Autolock lock(mCameraStatesLock);
+        for (const auto& [logicalCameraId, state] : mCameraStates) {
+            bool isThisLogicalCamera =
+                    logicalCameraId == cameraId && !state->getPhysicalCameras().empty();
+            if (isThisLogicalCamera || state->containsPhysicalCamera(cameraId)) {
+                logicalCameraStates.emplace_back(logicalCameraId, state);
+            }
+        }
+    }
+    // getStatus() takes mStatusLock, which updateStatus holds while it takes mCameraStatesLock
+    // (b/162192331).
+    std::vector<PresentLogicalCamera> presentCameras;
+    for (const auto& [logicalCameraId, state] : logicalCameraStates) {
+        SystemCameraKind systemCameraKind;
+        if (state->getStatus() == StatusInternal::PRESENT &&
+                getSystemCameraKind(logicalCameraId, &systemCameraKind) == OK) {
+            presentCameras.push_back(
+                    {logicalCameraId, state->getPhysicalCameras(), systemCameraKind});
+        }
+    }
+    return presentCameras;
+}
+
+bool CameraService::canMarkLogicalCameraTorchAvailableLocked(
+        const PresentLogicalCamera& logicalCamera) {
+    TorchModeStatus status;
+    if (getTorchStatusLocked(logicalCamera.id, &status) != OK ||
+            status != TorchModeStatus::NOT_AVAILABLE ||
+            mActiveClientManager.get(logicalCamera.id) != nullptr) {
+        return false;
+    }
+    return std::none_of(logicalCamera.physicalCameraIds.begin(),
+            logicalCamera.physicalCameraIds.end(),
+            [this](const std::string& physicalCameraId) {
+                TorchModeStatus physicalStatus;
+                return mActiveClientManager.get(physicalCameraId) != nullptr ||
+                        (getTorchStatusLocked(physicalCameraId, &physicalStatus) == OK &&
+                                physicalStatus == TorchModeStatus::NOT_AVAILABLE);
+            });
 }
 
 void CameraService::broadcastTorchStrengthLevel(const std::string& cameraId,
@@ -3846,15 +3906,18 @@ Status CameraService::reportExtensionSessionStats(
 }
 
 void CameraService::removeByClient(const BasicClient* client) {
-    Mutex::Autolock lock(mServiceLock);
-    for (auto& i : mActiveClientManager.getAll()) {
-        auto clientSp = i->getValue();
-        if (clientSp.get() == client) {
-            cacheClientTagDumpIfNeeded(client->mCameraIdStr, clientSp.get());
-            mActiveClientManager.remove(i);
+    {
+        Mutex::Autolock lock(mServiceLock);
+        for (auto& i : mActiveClientManager.getAll()) {
+            auto clientSp = i->getValue();
+            if (clientSp.get() == client) {
+                cacheClientTagDumpIfNeeded(client->mCameraIdStr, clientSp.get());
+                mActiveClientManager.remove(i);
+            }
         }
+        updateAudioRestrictionLocked();
     }
-    updateAudioRestrictionLocked();
+    releaseLogicalCameraTorches(client->mCameraIdStr);
 }
 
 bool CameraService::isOnlyClient(const BasicClient* client) {
@@ -5335,6 +5398,10 @@ bool CameraService::CameraState::containsPhysicalCamera(const std::string& physi
             != mPhysicalCameras.end();
 }
 
+const std::vector<std::string>& CameraService::CameraState::getPhysicalCameras() const {
+    return mPhysicalCameras;
+}
+
 bool CameraService::CameraState::addUnavailablePhysicalId(const std::string& physicalId) {
     Mutex::Autolock lock(mStatusLock);
     auto result = mUnavailablePhysicalIds.insert(physicalId);
@@ -6065,6 +6132,10 @@ void CameraService::updateStatus(StatusInternal status, const std::string& camer
                             ret.exceptionCode());
                 }
             });
+
+    if (status == StatusInternal::PRESENT) {
+        releaseLogicalCameraTorches(cameraId);
+    }
 }
 
 void CameraService::updateOpenCloseStatus(const std::string& cameraId, bool open,

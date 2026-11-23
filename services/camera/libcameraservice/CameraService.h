@@ -810,6 +810,8 @@ private:
          */
         bool containsPhysicalCamera(const std::string& physicalCameraId) const;
 
+        const std::vector<std::string>& getPhysicalCameras() const;
+
         /**
          * Add/Remove the unavailable physical camera ID.
          */
@@ -1415,6 +1417,19 @@ private:
 
     // get list of logical cameras which are backed by physicalCameraId
     std::list<std::string> getLogicalCameras(const std::string& physicalCameraId);
+
+    struct PresentLogicalCamera {
+        std::string id;
+        std::vector<std::string> physicalCameraIds;
+        SystemCameraKind systemCameraKind;
+    };
+
+    std::vector<PresentLogicalCamera> getPresentLogicalCameras(const std::string& cameraId);
+
+    // Some camera HALs report the torches of the physical cameras as available again after a
+    // camera closes, but never the torch of the logical camera built from them.
+    void releaseLogicalCameraTorches(const std::string& cameraId);
+    bool canMarkLogicalCameraTorchAvailableLocked(const PresentLogicalCamera& logicalCamera);
 
 
     // IBinder::DeathRecipient implementation
