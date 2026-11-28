@@ -14,6 +14,10 @@ cc_library_shared {
         "DevicesFactoryHalInterface.cpp",
         "EffectsFactoryHalInterface.cpp",
         "FactoryHal.cpp",
+        "appsink/AppSinkDevice.cpp",
+        "appsink/AppSinkDevicesFactoryHal.cpp",
+        "appsink/AppSinkRingWriter.cpp",
+        "appsink/AppSinkStreamOut.cpp",
     ],
 
     cflags: [
@@ -31,7 +35,9 @@ cc_library_shared {
 
     shared_libs: [
         "audioclient-types-aidl-cpp",
+        "av-types-aidl-cpp",
         "libaudiofoundation",
+        "libbinder",
         "libbinder_ndk",
         "libdl",
         "libhidlbase",
@@ -41,6 +47,7 @@ cc_library_shared {
 
     header_libs: [
         "libaudiohal_headers",
+        "libaudioutils_headers",
         "libbase_headers",
         "liberror_headers",
         "libmediautils_headers",
