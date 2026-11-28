@@ -310,6 +310,19 @@ void AudioPolicyService::AudioPolicyClient::onDeviceFormatRequested(
     mAudioPolicyService->onDeviceFormatRequested(device, trackConfig, trackPortId);
 }
 
+void AudioPolicyService::AudioPolicyClient::onAppSinkDeviceAdded(
+        const String8& regId, uid_t uid, const AudioDeviceTypeAddr& device,
+        media::AppSinkRing ring)
+{
+    mAudioPolicyService->onAppSinkDeviceAdded(regId, uid, device, std::move(ring));
+}
+
+void AudioPolicyService::AudioPolicyClient::onAppSinkDeviceRemoved(
+        const String8& regId, const AudioDeviceTypeAddr& device)
+{
+    mAudioPolicyService->onAppSinkDeviceRemoved(regId, device);
+}
+
 void AudioPolicyService::AudioPolicyClient::onTrackStartWaitsEnded()
 {
     mAudioPolicyService->mTrackStartWaitsEnded.notify_all();

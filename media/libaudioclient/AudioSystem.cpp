@@ -74,6 +74,8 @@ record_config_callback AudioSystem::gRecordConfigCallback = NULL;
 routing_callback AudioSystem::gRoutingCallback = NULL;
 vol_range_init_req_callback AudioSystem::gVolRangeInitReqCallback = NULL;
 device_format_request_callback AudioSystem::gDeviceFormatRequestCallback = NULL;
+app_sink_device_added_callback AudioSystem::gAppSinkDeviceAddedCallback = nullptr;
+app_sink_device_removed_callback AudioSystem::gAppSinkDeviceRemovedCallback = nullptr;
 
 std::mutex AudioSystem::gApsCallbackMutex;
 std::mutex AudioSystem::gErrorCallbacksMutex;
@@ -1002,6 +1004,13 @@ status_t AudioSystem::AudioFlingerClient::removeSupportedLatencyModesCallback(
 /*static*/ void AudioSystem::setDeviceFormatRequestCallback(device_format_request_callback cb) {
     std::lock_guard _l(gMutex);
     gDeviceFormatRequestCallback = cb;
+}
+
+/*static*/ void AudioSystem::setAppSinkDeviceCallbacks(app_sink_device_added_callback added,
+                                                       app_sink_device_removed_callback removed) {
+    std::lock_guard _l(gMutex);
+    gAppSinkDeviceAddedCallback = added;
+    gAppSinkDeviceRemovedCallback = removed;
 }
 
 
@@ -3261,6 +3270,44 @@ Status AudioSystem::AudioPolicyServiceClient::onDeviceFormatRequested(
         audio_port_handle_t trackPortIdLegacy = VALUE_OR_RETURN_BINDER_STATUS(
                 aidl2legacy_int32_t_audio_port_handle_t(trackPortId));
         cb(deviceLegacy, trackConfigLegacy, trackPortIdLegacy);
+    }
+    return Status::ok();
+}
+
+Status AudioSystem::AudioPolicyServiceClient::onAppSinkDeviceAdded(
+        const std::string& regId, int32_t uid, const AudioDevice& device,
+        const media::AppSinkRing& ring) {
+    app_sink_device_added_callback cb = nullptr;
+    {
+        std::lock_guard _l(AudioSystem::gMutex);
+        cb = gAppSinkDeviceAddedCallback;
+    }
+
+    if (cb != nullptr) {
+        String8 regIdLegacy = VALUE_OR_RETURN_BINDER_STATUS(aidl2legacy_string_view_String8(regId));
+        uid_t uidLegacy = VALUE_OR_RETURN_BINDER_STATUS(aidl2legacy_int32_t_uid_t(uid));
+        AudioDeviceTypeAddr deviceLegacy = VALUE_OR_RETURN_BINDER_STATUS(
+                aidl2legacy_AudioDeviceTypeAddress(device));
+        audio_config_base_t configLegacy = VALUE_OR_RETURN_BINDER_STATUS(
+                aidl2legacy_AudioConfigBase_audio_config_base_t(ring.config, false /*isInput*/));
+        cb(regIdLegacy, uidLegacy, deviceLegacy, configLegacy, ring.memory.get());
+    }
+    return Status::ok();
+}
+
+Status AudioSystem::AudioPolicyServiceClient::onAppSinkDeviceRemoved(const std::string& regId,
+                                                                     const AudioDevice& device) {
+    app_sink_device_removed_callback cb = nullptr;
+    {
+        std::lock_guard _l(AudioSystem::gMutex);
+        cb = gAppSinkDeviceRemovedCallback;
+    }
+
+    if (cb != nullptr) {
+        String8 regIdLegacy = VALUE_OR_RETURN_BINDER_STATUS(aidl2legacy_string_view_String8(regId));
+        AudioDeviceTypeAddr deviceLegacy = VALUE_OR_RETURN_BINDER_STATUS(
+                aidl2legacy_AudioDeviceTypeAddress(device));
+        cb(regIdLegacy, deviceLegacy);
     }
     return Status::ok();
 }

@@ -750,6 +750,17 @@ public:
     // Called when the start of one or more tracks stops waiting, as isTrackStartWaiting() reports.
     virtual void onTrackStartWaitsEnded() = 0;
 
+    // Tells the owner of the dynamic policy mix regId that the mix plays a track of the app uid on
+    // device, an app sink device of its own, whose output writes the frames of the track unchanged
+    // into ring.
+    virtual void onAppSinkDeviceAdded(const String8& regId, uid_t uid,
+                                      const AudioDeviceTypeAddr& device,
+                                      media::AppSinkRing ring) = 0;
+
+    // Tells the owner of the dynamic policy mix regId that its app sink device went away.
+    virtual void onAppSinkDeviceRemoved(const String8& regId,
+                                        const AudioDeviceTypeAddr& device) = 0;
+
     // Used to notify the sound trigger module that an audio capture is about to
     // take place. This should typically result in any active recognition
     // sessions to be preempted on modules that do not support sound trigger

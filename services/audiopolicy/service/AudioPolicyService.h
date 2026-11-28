@@ -47,7 +47,10 @@
 #include <android/hardware/BnSensorPrivacyListener.h>
 #include <android/content/AttributionSourceState.h>
 
+#include <map>
 #include <numeric>
+#include <optional>
+#include <string>
 #include <unordered_map>
 
 namespace android {
@@ -465,6 +468,15 @@ public:
                                    const audio_config_base_t& trackConfig,
                                    audio_port_handle_t trackPortId);
 
+    void onAppSinkDeviceAdded(const String8& regId, uid_t uid, const AudioDeviceTypeAddr& device,
+                              media::AppSinkRing ring);
+    void doOnAppSinkDeviceAdded(pid_t ownerPid, const String8& regId, uid_t uid,
+                                const AudioDeviceTypeAddr& device,
+                                const media::AppSinkRing& ring);
+    void onAppSinkDeviceRemoved(const String8& regId, const AudioDeviceTypeAddr& device);
+    void doOnAppSinkDeviceRemoved(pid_t ownerPid, const String8& regId,
+                                  const AudioDeviceTypeAddr& device);
+
     /**
      * Spatializer SpatializerPolicyCallback implementation.
      * onCheckSpatializer() sends an event on mOutputCommandThread which executes
@@ -664,6 +676,8 @@ private:
             UPDATE_ACTIVE_SPATIALIZER_TRACKS, // Update active track counts on spalializer output
             VOL_RANGE_INIT_REQUEST, // request to reset the volume range indices
             DEVICE_FORMAT_REQUESTED, // ask AudioService to switch a device to a track format
+            APP_SINK_DEVICE_ADDED, // tell the owner of a mix about a new app sink device
+            APP_SINK_DEVICE_REMOVED, // tell the owner of a mix that an app sink device went away
         };
 
         AudioCommandThread (String8 name, const wp<AudioPolicyService>& service);
@@ -721,6 +735,12 @@ private:
                                                     const AudioDeviceTypeAddr& device,
                                                     const audio_config_base_t& trackConfig,
                                                     audio_port_handle_t trackPortId);
+                    void        appSinkDeviceAddedCommand(pid_t ownerPid, const String8& regId,
+                                                          uid_t uid,
+                                                          const AudioDeviceTypeAddr& device,
+                                                          media::AppSinkRing ring);
+                    void        appSinkDeviceRemovedCommand(pid_t ownerPid, const String8& regId,
+                                                            const AudioDeviceTypeAddr& device);
 
                     nsecs_t     insertCommand_l(AudioCommand *command, int delayMs = 0);
     private:
@@ -846,6 +866,22 @@ private:
             AudioDeviceTypeAddr mDevice;
             audio_config_base_t mTrackConfig;
             audio_port_handle_t mTrackPortId;
+        };
+
+        class AppSinkDeviceAddedData : public AudioCommandData {
+        public:
+            pid_t mOwnerPid;
+            String8 mRegId;
+            uid_t mUid;
+            AudioDeviceTypeAddr mDevice;
+            media::AppSinkRing mRing;
+        };
+
+        class AppSinkDeviceRemovedData : public AudioCommandData {
+        public:
+            pid_t mOwnerPid;
+            String8 mRegId;
+            AudioDeviceTypeAddr mDevice;
         };
 
         class SetEffectSuspendedData : public AudioCommandData {
@@ -994,6 +1030,13 @@ private:
 
         void onTrackStartWaitsEnded() override;
 
+        void onAppSinkDeviceAdded(const String8& regId, uid_t uid,
+                                  const AudioDeviceTypeAddr& device,
+                                  media::AppSinkRing ring) override;
+
+        void onAppSinkDeviceRemoved(const String8& regId,
+                                    const AudioDeviceTypeAddr& device) override;
+
         virtual audio_unique_id_t newAudioUniqueId(audio_unique_id_use_t use);
 
         void setSoundTriggerCaptureState(bool active) override;
@@ -1065,11 +1108,20 @@ private:
                                                     const AudioDeviceTypeAddr& device,
                                                     const audio_config_base_t& trackConfig,
                                                     audio_port_handle_t trackPortId);
+                            void      onAppSinkDeviceAdded(const String8& regId, uid_t uid,
+                                                           const AudioDeviceTypeAddr& device,
+                                                           const media::AppSinkRing& ring);
+                            void      onAppSinkDeviceRemoved(const String8& regId,
+                                                             const AudioDeviceTypeAddr& device);
                             void      setAudioPortCallbacksEnabled(bool enabled);
                             void setAudioVolumeGroupCallbacksEnabled(bool enabled);
 
                             uid_t uid() {
                                 return mUid;
+                            }
+
+                            pid_t pid() const {
+                                return mPid;
                             }
 
                 // IBinder::DeathRecipient
@@ -1192,6 +1244,15 @@ private:
             audio_utils::MutexOrder::kAudioPolicyService_NotificationClientsMutex};
     DefaultKeyedVector<int64_t, sp<NotificationClient>> mNotificationClients
             GUARDED_BY(mNotificationClientsMutex);
+    // The process that registered each mix with per-app direct outputs, by registration id.
+    // Only that process hears of the app sink devices of the mix.
+    std::map<std::string, pid_t> mAppSinkMixOwnerPids GUARDED_BY(mNotificationClientsMutex);
+    void recordAppSinkMixOwner(const std::vector<AudioMix>& mixes, pid_t ownerPid)
+            EXCLUDES(mNotificationClientsMutex);
+    void forgetAppSinkMixOwner(const std::vector<AudioMix>& mixes)
+            EXCLUDES(mNotificationClientsMutex);
+    std::optional<pid_t> findAppSinkMixOwner(const String8& regId)
+            EXCLUDES(mNotificationClientsMutex);
     // Manage all effects configured in audio_effects.conf
     // never hold AudioPolicyService::mMutex when calling AudioPolicyEffects methods as
     // those can call back into AudioPolicyService methods and try to acquire the mutex

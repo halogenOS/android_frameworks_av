@@ -16,6 +16,7 @@
 
 package android.media;
 
+import android.media.AppSinkRing;
 import android.media.EffectDescriptor;
 import android.media.RecordClientInfo;
 import android.media.audio.common.AudioConfigBase;
@@ -58,4 +59,13 @@ oneway interface IAudioPolicyServiceClient {
       */
      void onDeviceFormatRequested(in AudioDevice device, in AudioConfigBase trackConfig,
              int trackPortId);
+     /**
+      * Tells the owner of the dynamic policy mix regId that the mix plays a track of the app uid
+      * on device, an app sink device of its own, whose output writes the frames of the track
+      * unchanged into ring. Only the process that registered the mix gets it.
+      */
+     void onAppSinkDeviceAdded(@utf8InCpp String regId, int /* uid_t */ uid, in AudioDevice device,
+             in AppSinkRing ring);
+     /** Tells the owner of the dynamic policy mix regId that its app sink device went away. */
+     void onAppSinkDeviceRemoved(@utf8InCpp String regId, in AudioDevice device);
 }

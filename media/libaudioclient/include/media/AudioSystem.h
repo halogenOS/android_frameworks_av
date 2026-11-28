@@ -24,6 +24,7 @@
 #include <vector>
 
 #include <android/content/AttributionSourceState.h>
+#include <android/media/AppSinkRing.h>
 #include <android/media/AudioPolicyConfig.h>
 #include <android/media/AudioPortFw.h>
 #include <android/media/AudioVibratorInfo.h>
@@ -91,6 +92,12 @@ typedef void (*vol_range_init_req_callback)();
 typedef void (*device_format_request_callback)(const AudioDeviceTypeAddr& device,
                                                const audio_config_base_t& trackConfig,
                                                audio_port_handle_t trackPortId);
+// ringFd is valid only during the call: a callback that keeps the ring duplicates it.
+typedef void (*app_sink_device_added_callback)(const String8& regId, uid_t uid,
+                                               const AudioDeviceTypeAddr& device,
+                                               const audio_config_base_t& config, int ringFd);
+typedef void (*app_sink_device_removed_callback)(const String8& regId,
+                                                 const AudioDeviceTypeAddr& device);
 
 class CaptureStateListenerImpl;
 class IAudioFlinger;
@@ -183,6 +190,8 @@ public:
     static void setRoutingCallback(routing_callback cb);
     static void setVolInitReqCallback(vol_range_init_req_callback cb);
     static void setDeviceFormatRequestCallback(device_format_request_callback cb);
+    static void setAppSinkDeviceCallbacks(app_sink_device_added_callback added,
+                                          app_sink_device_removed_callback removed);
 
     // Sets the binder to use for accessing the AudioFlinger service. This enables the system server
     // to grant specific isolated processes access to the audio system. Currently used only for the
@@ -1008,6 +1017,12 @@ public:
                 const media::audio::common::AudioDevice& device,
                 const media::audio::common::AudioConfigBase& trackConfig,
                 int32_t trackPortId) override;
+        binder::Status onAppSinkDeviceAdded(const std::string& regId, int32_t uid,
+                                            const media::audio::common::AudioDevice& device,
+                                            const media::AppSinkRing& ring) override;
+        binder::Status onAppSinkDeviceRemoved(
+                const std::string& regId,
+                const media::audio::common::AudioDevice& device) override;
 
     private:
         mutable std::mutex mMutex;
@@ -1032,6 +1047,8 @@ public:
     static routing_callback gRoutingCallback GUARDED_BY(gMutex);
     static vol_range_init_req_callback gVolRangeInitReqCallback GUARDED_BY(gMutex);
     static device_format_request_callback gDeviceFormatRequestCallback GUARDED_BY(gMutex);
+    static app_sink_device_added_callback gAppSinkDeviceAddedCallback GUARDED_BY(gMutex);
+    static app_sink_device_removed_callback gAppSinkDeviceRemovedCallback GUARDED_BY(gMutex);
 
     [[clang::no_destroy]] static std::mutex gApsCallbackMutex;
     [[clang::no_destroy]] static std::mutex gErrorCallbacksMutex;

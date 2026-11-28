@@ -96,6 +96,11 @@ public:
                                  const audio_config_base_t& trackConfig __unused,
                                  audio_port_handle_t trackPortId __unused) override { }
     void onTrackStartWaitsEnded() override { }
+    void onAppSinkDeviceAdded(const String8& /*regId*/, uid_t /*uid*/,
+                              const AudioDeviceTypeAddr& /*device*/,
+                              media::AppSinkRing /*ring*/) override { }
+    void onAppSinkDeviceRemoved(const String8& /*regId*/,
+                                const AudioDeviceTypeAddr& /*device*/) override { }
     void setEffectSuspended(int effectId __unused,
                             audio_session_t sessionId __unused,
                             bool suspended __unused) {}

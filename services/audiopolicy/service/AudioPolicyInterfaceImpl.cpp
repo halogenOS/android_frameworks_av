@@ -2121,11 +2121,20 @@ Status AudioPolicyService::registerPolicyMixes(const std::vector<media::AudioMix
     if (mAudioPolicyManager == NULL) {
         return binderStatusFromStatusT(NO_INIT);
     }
+    const pid_t callingPid = IPCThreadState::self()->getCallingPid();
     AutoCallerClear acc;
     if (registration) {
-        return binderStatusFromStatusT(mAudioPolicyManager->registerPolicyMixes(mixes));
+        const status_t status = mAudioPolicyManager->registerPolicyMixes(mixes);
+        if (status == NO_ERROR) {
+            recordAppSinkMixOwner(mixes, callingPid);
+        }
+        return binderStatusFromStatusT(status);
     } else {
-        return binderStatusFromStatusT(mAudioPolicyManager->unregisterPolicyMixes(mixes));
+        const status_t status = mAudioPolicyManager->unregisterPolicyMixes(mixes);
+        if (status == NO_ERROR) {
+            forgetAppSinkMixOwner(mixes);
+        }
+        return binderStatusFromStatusT(status);
     }
 }
 

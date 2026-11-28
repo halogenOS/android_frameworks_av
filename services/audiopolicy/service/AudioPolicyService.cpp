@@ -757,6 +757,77 @@ void AudioPolicyService::NotificationClient::binderDied(const wp<IBinder>& who _
     }
 }
 
+void AudioPolicyService::recordAppSinkMixOwner(const std::vector<AudioMix>& mixes,
+                                               pid_t ownerPid)
+{
+    audio_utils::lock_guard _l(mNotificationClientsMutex);
+    for (const AudioMix& mix : mixes) {
+        if (mix.mPerAppDirectOutputs) {
+            mAppSinkMixOwnerPids[mix.mDeviceAddress.c_str()] = ownerPid;
+        }
+    }
+}
+
+void AudioPolicyService::forgetAppSinkMixOwner(const std::vector<AudioMix>& mixes)
+{
+    audio_utils::lock_guard _l(mNotificationClientsMutex);
+    for (const AudioMix& mix : mixes) {
+        mAppSinkMixOwnerPids.erase(mix.mDeviceAddress.c_str());
+    }
+}
+
+std::optional<pid_t> AudioPolicyService::findAppSinkMixOwner(const String8& regId)
+{
+    audio_utils::lock_guard _l(mNotificationClientsMutex);
+    const auto it = mAppSinkMixOwnerPids.find(regId.c_str());
+    if (it == mAppSinkMixOwnerPids.end()) {
+        ALOGE("%s: mix %s has no recorded owner", __func__, regId.c_str());
+        return std::nullopt;
+    }
+    return it->second;
+}
+
+void AudioPolicyService::onAppSinkDeviceAdded(const String8& regId, uid_t uid,
+                                              const AudioDeviceTypeAddr& device,
+                                              media::AppSinkRing ring)
+{
+    if (const std::optional<pid_t> ownerPid = findAppSinkMixOwner(regId); ownerPid.has_value()) {
+        mOutputCommandThread->appSinkDeviceAddedCommand(*ownerPid, regId, uid, device,
+                                                        std::move(ring));
+    }
+}
+
+void AudioPolicyService::doOnAppSinkDeviceAdded(pid_t ownerPid, const String8& regId, uid_t uid,
+                                                const AudioDeviceTypeAddr& device,
+                                                const media::AppSinkRing& ring)
+{
+    audio_utils::lock_guard _l(mNotificationClientsMutex);
+    for (size_t i = 0; i < mNotificationClients.size(); i++) {
+        if (mNotificationClients.valueAt(i)->pid() == ownerPid) {
+            mNotificationClients.valueAt(i)->onAppSinkDeviceAdded(regId, uid, device, ring);
+        }
+    }
+}
+
+void AudioPolicyService::onAppSinkDeviceRemoved(const String8& regId,
+                                                const AudioDeviceTypeAddr& device)
+{
+    if (const std::optional<pid_t> ownerPid = findAppSinkMixOwner(regId); ownerPid.has_value()) {
+        mOutputCommandThread->appSinkDeviceRemovedCommand(*ownerPid, regId, device);
+    }
+}
+
+void AudioPolicyService::doOnAppSinkDeviceRemoved(pid_t ownerPid, const String8& regId,
+                                                  const AudioDeviceTypeAddr& device)
+{
+    audio_utils::lock_guard _l(mNotificationClientsMutex);
+    for (size_t i = 0; i < mNotificationClients.size(); i++) {
+        if (mNotificationClients.valueAt(i)->pid() == ownerPid) {
+            mNotificationClients.valueAt(i)->onAppSinkDeviceRemoved(regId, device);
+        }
+    }
+}
+
 void AudioPolicyService::NotificationClient::onAudioPortListUpdate()
 {
     if (mAudioPolicyServiceClient != 0 && mAudioPortCallbacksEnabled) {
@@ -880,6 +951,41 @@ bool AudioPolicyService::NotificationClient::onDeviceFormatRequested(
     }();
     ALOGW_IF(status != OK, "onDeviceFormatRequested() failed: %d", status);
     return status == OK;
+}
+
+void AudioPolicyService::NotificationClient::onAppSinkDeviceAdded(
+        const String8& regId, uid_t uid, const AudioDeviceTypeAddr& device,
+        const media::AppSinkRing& ring)
+{
+    if (mAudioPolicyServiceClient == 0) {
+        return;
+    }
+    status_t status = [&]() -> status_t {
+        std::string regIdAidl = VALUE_OR_RETURN_STATUS(legacy2aidl_String8_string(regId));
+        int32_t uidAidl = VALUE_OR_RETURN_STATUS(legacy2aidl_uid_t_int32_t(uid));
+        AudioDevice deviceAidl =
+                VALUE_OR_RETURN_STATUS(legacy2aidl_AudioDeviceTypeAddress(device));
+        return aidl_utils::statusTFromBinderStatus(
+                mAudioPolicyServiceClient->onAppSinkDeviceAdded(regIdAidl, uidAidl, deviceAidl,
+                                                                ring));
+    }();
+    ALOGW_IF(status != OK, "onAppSinkDeviceAdded() failed: %d", status);
+}
+
+void AudioPolicyService::NotificationClient::onAppSinkDeviceRemoved(
+        const String8& regId, const AudioDeviceTypeAddr& device)
+{
+    if (mAudioPolicyServiceClient == 0) {
+        return;
+    }
+    status_t status = [&]() -> status_t {
+        std::string regIdAidl = VALUE_OR_RETURN_STATUS(legacy2aidl_String8_string(regId));
+        AudioDevice deviceAidl =
+                VALUE_OR_RETURN_STATUS(legacy2aidl_AudioDeviceTypeAddress(device));
+        return aidl_utils::statusTFromBinderStatus(
+                mAudioPolicyServiceClient->onAppSinkDeviceRemoved(regIdAidl, deviceAidl));
+    }();
+    ALOGW_IF(status != OK, "onAppSinkDeviceRemoved() failed: %d", status);
 }
 
 void AudioPolicyService::binderDied(const wp<IBinder>& who) {
@@ -2168,6 +2274,34 @@ bool AudioPolicyService::AudioCommandThread::threadLoop()
                     ul.lock();
                     } break;
 
+                case APP_SINK_DEVICE_ADDED: {
+                    AppSinkDeviceAddedData *data =
+                            (AppSinkDeviceAddedData *)command->mParam.get();
+                    ALOGV("AudioCommandThread() processing app sink device added");
+                    svc = mService.promote();
+                    if (svc == 0) {
+                        break;
+                    }
+                    ul.unlock();
+                    svc->doOnAppSinkDeviceAdded(data->mOwnerPid, data->mRegId, data->mUid,
+                                                data->mDevice, data->mRing);
+                    ul.lock();
+                    } break;
+
+                case APP_SINK_DEVICE_REMOVED: {
+                    AppSinkDeviceRemovedData *data =
+                            (AppSinkDeviceRemovedData *)command->mParam.get();
+                    ALOGV("AudioCommandThread() processing app sink device removed");
+                    svc = mService.promote();
+                    if (svc == 0) {
+                        break;
+                    }
+                    ul.unlock();
+                    svc->doOnAppSinkDeviceRemoved(data->mOwnerPid, data->mRegId,
+                                                  data->mDevice);
+                    ul.lock();
+                    } break;
+
                 default:
                     ALOGW("AudioCommandThread() unknown command %d", command->mCommand);
                 }
@@ -2502,6 +2636,33 @@ void AudioPolicyService::AudioCommandThread::deviceFormatRequestedCommand(
     data->mTrackPortId = trackPortId;
     auto command = sp<AudioCommand>::make(DEVICE_FORMAT_REQUESTED, false, data);
     ALOGV("AudioCommandThread() adding device format request");
+    sendCommand(command);
+}
+
+void AudioPolicyService::AudioCommandThread::appSinkDeviceAddedCommand(
+        pid_t ownerPid, const String8& regId, uid_t uid, const AudioDeviceTypeAddr& device,
+        media::AppSinkRing ring)
+{
+    auto data = sp<AppSinkDeviceAddedData>::make();
+    data->mOwnerPid = ownerPid;
+    data->mRegId = regId;
+    data->mUid = uid;
+    data->mDevice = device;
+    data->mRing = std::move(ring);
+    auto command = sp<AudioCommand>::make(APP_SINK_DEVICE_ADDED, false, data);
+    ALOGV("AudioCommandThread() adding app sink device added");
+    sendCommand(command);
+}
+
+void AudioPolicyService::AudioCommandThread::appSinkDeviceRemovedCommand(
+        pid_t ownerPid, const String8& regId, const AudioDeviceTypeAddr& device)
+{
+    auto data = sp<AppSinkDeviceRemovedData>::make();
+    data->mOwnerPid = ownerPid;
+    data->mRegId = regId;
+    data->mDevice = device;
+    auto command = sp<AudioCommand>::make(APP_SINK_DEVICE_REMOVED, false, data);
+    ALOGV("AudioCommandThread() adding app sink device removed");
     sendCommand(command);
 }
 
