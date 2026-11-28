@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <set>
+#include <string_view>
 #include <unordered_set>
 
 #include <stdint.h>
@@ -29,6 +30,7 @@
 #include <utils/Timers.h>
 #include <utils/Errors.h>
 #include <utils/KeyedVector.h>
+#include <error/Result.h>
 #include <media/AudioParameter.h>
 #include <media/AudioPolicy.h>
 #include <media/AudioProfile.h>
@@ -371,6 +373,9 @@ public:
         virtual status_t updatePolicyMix(
                 const AudioMix& mix,
                 const std::vector<AudioMixMatchCriterion>& updatedCriteria) override;
+        status_t releaseAppSinkDevice(const AudioDeviceTypeAddr& device) override;
+        std::optional<String8> getAppSinkDeviceMixRegId(
+                const AudioDeviceTypeAddr& device) const override;
         virtual status_t setUidDeviceAffinities(uid_t uid,
                 const AudioDeviceTypeAddrVector& devices);
         virtual status_t removeUidDeviceAffinities(uid_t uid);
@@ -1602,6 +1607,41 @@ private:
                          media::audio::common::AudioMMapPolicy>> mMmapPolicyByDeviceType;
 
         uid_t enforceUid(uid_t uid);
+
+        // Per-app direct outputs, in AppSinkOutputs.cpp: a mix with mPerAppDirectOutputs plays
+        // each track it matches on an output of its own, on an app sink device added for that
+        // output, and tells the owner of the mix about each device. Only the policy routes to
+        // an app sink device, and the device lives as long as the clients of its output.
+        // Whether type and address name an app sink device: for a connected device, whether the
+        // app sink module owns it, and for any other name, whether its address lies in the range
+        // reserved for app sink devices, so that no request from outside can take one.
+        bool isAppSinkDevice(audio_devices_t type, std::string_view address) const;
+        bool isAppSinkDevicePort(const android::media::audio::common::AudioPort& port) const;
+        // The devices of a request from outside the policy without the app sink devices, or
+        // BAD_VALUE where it names app sink devices only.
+        error::Result<AudioDeviceTypeAddrVector> excludeAppSinkDevices(
+                const AudioDeviceTypeAddrVector& requestedDevices) const;
+        status_t registerPerAppDirectOutputsMix(AudioMix mix);
+        status_t unregisterPerAppDirectOutputsMix(const AudioMix& mix);
+        status_t loadAppSinkModule();
+        status_t openAppSinkOutput(const sp<AudioPolicyMix>& mix, uid_t uid,
+                                   audio_stream_type_t stream, audio_session_t session,
+                                   const audio_attributes_t& attributes,
+                                   const audio_config_t& trackConfig, bool needsMixedOutput,
+                                   audio_io_handle_t* output, audio_output_flags_t* flags,
+                                   DeviceIdVector* selectedDeviceIds);
+        // Adds an app sink device with a profile of its own in config and flags, and makes it
+        // available, outside the routing of other devices: no output is opened or rerouted.
+        error::Result<sp<IOProfile>> connectAppSinkDevice(const audio_config_t& config,
+                                                          audio_output_flags_t flags);
+        // Removes the app sink device and its profile, whose output has closed or never opened.
+        void disconnectAppSinkDevice(const sp<DeviceDescriptor>& device);
+        // The open output that plays on the app sink device, or null where there is none.
+        sp<SwAudioOutputDescriptor> findAppSinkOutput(const AudioDeviceTypeAddr& device) const;
+        void onAppSinkOutputClosed(const sp<SwAudioOutputDescriptor>& output);
+        // Closes {@code output} where it is an app sink output that is still open and has no
+        // client.
+        void closeAppSinkOutputWithoutClients(const sp<SwAudioOutputDescriptor>& output);
 };
 
 };

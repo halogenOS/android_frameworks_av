@@ -136,6 +136,7 @@ BINDER_METHOD_ENTRY(releaseSoundTriggerSession) \
 BINDER_METHOD_ENTRY(getPhoneState) \
 BINDER_METHOD_ENTRY(registerPolicyMixes) \
 BINDER_METHOD_ENTRY(updatePolicyMixes) \
+BINDER_METHOD_ENTRY(releaseAppSinkDevice) \
 BINDER_METHOD_ENTRY(setUidDeviceAffinities) \
 BINDER_METHOD_ENTRY(removeUidDeviceAffinities) \
 BINDER_METHOD_ENTRY(setUserIdDeviceAffinities) \
@@ -758,12 +759,12 @@ void AudioPolicyService::NotificationClient::binderDied(const wp<IBinder>& who _
 }
 
 void AudioPolicyService::recordAppSinkMixOwner(const std::vector<AudioMix>& mixes,
-                                               pid_t ownerPid)
+                                               AppSinkMixOwner owner)
 {
     audio_utils::lock_guard _l(mNotificationClientsMutex);
     for (const AudioMix& mix : mixes) {
         if (mix.mPerAppDirectOutputs) {
-            mAppSinkMixOwnerPids[mix.mDeviceAddress.c_str()] = ownerPid;
+            mAppSinkMixOwners[mix.mDeviceAddress.c_str()] = owner;
         }
     }
 }
@@ -772,15 +773,16 @@ void AudioPolicyService::forgetAppSinkMixOwner(const std::vector<AudioMix>& mixe
 {
     audio_utils::lock_guard _l(mNotificationClientsMutex);
     for (const AudioMix& mix : mixes) {
-        mAppSinkMixOwnerPids.erase(mix.mDeviceAddress.c_str());
+        mAppSinkMixOwners.erase(mix.mDeviceAddress.c_str());
     }
 }
 
-std::optional<pid_t> AudioPolicyService::findAppSinkMixOwner(const String8& regId)
+std::optional<AudioPolicyService::AppSinkMixOwner> AudioPolicyService::findAppSinkMixOwner(
+        const String8& regId)
 {
     audio_utils::lock_guard _l(mNotificationClientsMutex);
-    const auto it = mAppSinkMixOwnerPids.find(regId.c_str());
-    if (it == mAppSinkMixOwnerPids.end()) {
+    const auto it = mAppSinkMixOwners.find(regId.c_str());
+    if (it == mAppSinkMixOwners.end()) {
         ALOGE("%s: mix %s has no recorded owner", __func__, regId.c_str());
         return std::nullopt;
     }
@@ -791,8 +793,9 @@ void AudioPolicyService::onAppSinkDeviceAdded(const String8& regId, uid_t uid,
                                               const AudioDeviceTypeAddr& device,
                                               media::AppSinkRing ring)
 {
-    if (const std::optional<pid_t> ownerPid = findAppSinkMixOwner(regId); ownerPid.has_value()) {
-        mOutputCommandThread->appSinkDeviceAddedCommand(*ownerPid, regId, uid, device,
+    if (const std::optional<AppSinkMixOwner> owner = findAppSinkMixOwner(regId);
+            owner.has_value()) {
+        mOutputCommandThread->appSinkDeviceAddedCommand(owner->pid, regId, uid, device,
                                                         std::move(ring));
     }
 }
@@ -812,8 +815,9 @@ void AudioPolicyService::doOnAppSinkDeviceAdded(pid_t ownerPid, const String8& r
 void AudioPolicyService::onAppSinkDeviceRemoved(const String8& regId,
                                                 const AudioDeviceTypeAddr& device)
 {
-    if (const std::optional<pid_t> ownerPid = findAppSinkMixOwner(regId); ownerPid.has_value()) {
-        mOutputCommandThread->appSinkDeviceRemovedCommand(*ownerPid, regId, device);
+    if (const std::optional<AppSinkMixOwner> owner = findAppSinkMixOwner(regId);
+            owner.has_value()) {
+        mOutputCommandThread->appSinkDeviceRemovedCommand(owner->pid, regId, device);
     }
 }
 

@@ -95,6 +95,10 @@ constexpr float IN_CALL_EARPIECE_HEADROOM_DB = 3.f;
 status_t AudioPolicyManager::setDeviceConnectionState(audio_policy_dev_state_t state,
         const android::media::audio::common::AudioPort& port, audio_format_t encodedFormat,
         bool deviceSwitch) {
+    if (isAppSinkDevicePort(port)) {
+        ALOGE("%s: only the policy connects app sink devices", __func__);
+        return INVALID_OPERATION;
+    }
     status_t status = setDeviceConnectionStateInt(state, port, encodedFormat, deviceSwitch);
     nextAudioPortGeneration();
     return status;
@@ -651,6 +655,10 @@ status_t AudioPolicyManager::handleDeviceConfigChange(
     if (devDesc == nullptr) {
         // Nothing to do: device is not connected
         return NO_ERROR;
+    }
+    if (isAppSinkDevice(devDesc->type(), devDesc->address())) {
+        ALOGE("%s: only the policy configures app sink devices", __func__);
+        return INVALID_OPERATION;
     }
 
     // For offloaded A2DP, Hw modules may have the capability to
@@ -1486,6 +1494,11 @@ status_t AudioPolicyManager::getOutputForAttrInt(
         ALOGD("%s: rejecting request as secondary mixes only support pcm", __func__);
         return BAD_VALUE;
     }
+    if (usePrimaryOutputFromPolicyMixes && primaryMix->mPerAppDirectOutputs) {
+        *outputType = API_OUTPUT_LEGACY;
+        return openAppSinkOutput(primaryMix, uid, *stream, session, *resultAttr, *config,
+                                 needsMixedOutput, output, flags, selectedDeviceIds);
+    }
     if (usePrimaryOutputFromPolicyMixes) {
         sp<DeviceDescriptor> policyMixDevice =
                 mAvailableOutputDevices.getDevice(primaryMix->mDeviceType,
@@ -1722,7 +1735,8 @@ status_t AudioPolicyManager::getOutputForAttr(const audio_attributes_t *attr,
     // Prevent from storing invalid requested device id in clients
     DeviceIdVector sanitizedRequestedPortIds;
     for (auto deviceId : *selectedDeviceIds) {
-        if (mAvailableOutputDevices.getDeviceFromId(deviceId) != nullptr) {
+        if (const sp<DeviceDescriptor> device = mAvailableOutputDevices.getDeviceFromId(deviceId);
+            device != nullptr && !isAppSinkDevice(device->type(), device->address())) {
             sanitizedRequestedPortIds.push_back(deviceId);
         }
     }
@@ -2752,7 +2766,7 @@ status_t AudioPolicyManager::startSource(const sp<SwAudioOutputDescriptor>& outp
     DeviceVector devices;
     sp<AudioPolicyMix> policyMix = outputDesc->mPolicyMix.promote();
     const char *address = NULL;
-    if (policyMix != nullptr) {
+    if (policyMix != nullptr && !policyMix->mPerAppDirectOutputs) {
         audio_devices_t newDeviceType;
         address = policyMix->mDeviceAddress.c_str();
         if ((policyMix->mRouteFlags & MIX_ROUTE_FLAG_LOOP_BACK) == MIX_ROUTE_FLAG_LOOP_BACK) {
@@ -3191,6 +3205,7 @@ bool AudioPolicyManager::releaseOutput(audio_port_handle_t portId)
     }
 
     outputDesc->removeClient(portId);
+    closeAppSinkOutputWithoutClients(outputDesc);
     if (outputDesc->mPendingReopenToQueryProfiles && outputDesc->getClientCount() == 0) {
         // The output is pending reopened to query dynamic profiles and
         // there is no active clients
@@ -4486,6 +4501,12 @@ status_t AudioPolicyManager::registerPolicyMixes(const std::vector<AudioMix>& mi
     // examine each mix's route type
     for (size_t i = 0; i < mixes.size(); i++) {
         AudioMix mix = mixes[i];
+        if (isAppSinkDevice(mix.mDeviceType, mix.mDeviceAddress.c_str())) {
+            ALOGE("%s: mix %zu of %zu names an app sink device, which only the policy routes to",
+                  __func__, i, mixes.size());
+            res = INVALID_OPERATION;
+            break;
+        }
         // Only capture of playback is allowed in LOOP_BACK & RENDER mode
         if (is_mix_loopback_render(mix.mRouteFlags) && mix.mMixType != MIX_TYPE_PLAYERS) {
             ALOGE("Unsupported Policy Mix %zu of %zu: "
@@ -4493,6 +4514,14 @@ status_t AudioPolicyManager::registerPolicyMixes(const std::vector<AudioMix>& mi
                    i, mixes.size());
             res = INVALID_OPERATION;
             break;
+        }
+        if (mix.mPerAppDirectOutputs) {
+            if ((res = registerPerAppDirectOutputsMix(mix)) != NO_ERROR) {
+                break;
+            }
+            registeredMixes.push_back(mix);
+            checkOutputs = true;
+            continue;
         }
         // LOOP_BACK and LOOP_BACK | RENDER have the same remote submix backend and are handled
         // in the same way.
@@ -4658,6 +4687,12 @@ status_t AudioPolicyManager::unregisterPolicyMixes(const std::vector<AudioMix>& 
     AudioDeviceTypeAddrVector devices;
     // examine each mix's route type
     for (const auto& mix : mixes) {
+        if (mix.mPerAppDirectOutputs) {
+            if (unregisterPerAppDirectOutputsMix(mix) != NO_ERROR) {
+                res = INVALID_OPERATION;
+            }
+            continue;
+        }
         if ((mix.mRouteFlags & MIX_ROUTE_FLAG_LOOP_BACK) == MIX_ROUTE_FLAG_LOOP_BACK) {
 
             if (rSubmixModule == 0) {
@@ -4815,7 +4850,9 @@ std::vector<sp<SwAudioOutputDescriptor>> AudioPolicyManager::getSoftwareOutputsF
 }
 
 status_t AudioPolicyManager::setUidDeviceAffinities(uid_t uid,
-        const AudioDeviceTypeAddrVector& devices) {
+        const AudioDeviceTypeAddrVector& requestedDevices) {
+    const AudioDeviceTypeAddrVector devices =
+            VALUE_OR_RETURN_STATUS(excludeAppSinkDevices(requestedDevices));
     ALOGV("%s() uid=%d num devices %zu", __FUNCTION__, uid, devices.size());
     if (!areAllDevicesSupported(devices, audio_is_output_device, __func__)) {
         return BAD_VALUE;
@@ -4850,7 +4887,9 @@ status_t AudioPolicyManager::removeUidDeviceAffinities(uid_t uid) {
 
 status_t AudioPolicyManager::setDevicesRoleForStrategy(product_strategy_t strategy,
                                                        device_role_t role,
-                                                       const AudioDeviceTypeAddrVector &devices) {
+        const AudioDeviceTypeAddrVector &requestedDevices) {
+    const AudioDeviceTypeAddrVector devices =
+            VALUE_OR_RETURN_STATUS(excludeAppSinkDevices(requestedDevices));
     ALOGV("%s() strategy=%d role=%d %s", __func__, strategy, role,
             dumpAudioDeviceTypeAddrVector(devices).c_str());
 
@@ -5133,7 +5172,9 @@ status_t AudioPolicyManager::getDevicesForRoleAndCapturePreset(
 }
 
 status_t AudioPolicyManager::setUserIdDeviceAffinities(int userId,
-        const AudioDeviceTypeAddrVector& devices) {
+        const AudioDeviceTypeAddrVector& requestedDevices) {
+    const AudioDeviceTypeAddrVector devices =
+            VALUE_OR_RETURN_STATUS(excludeAppSinkDevices(requestedDevices));
     ALOGV("%s() userId=%d num devices %zu", __func__, userId, devices.size());
     if (!areAllDevicesSupported(devices, audio_is_output_device, __func__)) {
         return BAD_VALUE;
@@ -5807,7 +5848,8 @@ status_t AudioPolicyManager::createAudioPatch(const struct audio_patch *patch,
 
     sp<DeviceDescriptor> srcDevice = mAvailableInputDevices.getDeviceFromId(patch->sources[0].id);
     sp<DeviceDescriptor> sinkDevice = mAvailableOutputDevices.getDeviceFromId(patch->sinks[0].id);
-    if (srcDevice == nullptr || sinkDevice == nullptr) {
+    if (srcDevice == nullptr || sinkDevice == nullptr ||
+            isAppSinkDevice(sinkDevice->type(), sinkDevice->address())) {
         ALOGW("%s could not create patch, invalid sink and/or source device(s)", __func__);
         return BAD_VALUE;
     }
@@ -5841,16 +5883,16 @@ status_t AudioPolicyManager::connectAudioSourceToSink(
         uid_t uid, uint32_t delayMs)
 {
     status_t status = createAudioPatchInternal(patch, &handle, uid, delayMs, sourceDesc);
+    sp<SwAudioOutputDescriptor> swOutput = sourceDesc->swOutput().promote();
     if (status != NO_ERROR || mAudioPatches.indexOfKey(handle) < 0) {
         ALOGW("%s patch panel could not connect device patch, error %d", __func__, status);
-        return INVALID_OPERATION;
+        goto FailurePatchNotAdded;
     }
     sourceDesc->connect(handle, sinkDevice);
     if (isMsdPatch(handle)) {
         return NO_ERROR;
     }
     // SW Bridge? (@todo: HW bridge, keep track of HwOutput for device selection "reconsideration")
-    sp<SwAudioOutputDescriptor> swOutput = sourceDesc->swOutput().promote();
     ALOG_ASSERT(swOutput != nullptr, "%s: a swOutput shall always be associated", __func__);
     if (swOutput->getClient(sourceDesc->portId()) != nullptr) {
         ALOGW("%s source portId has already been attached to outputDesc", __func__);
@@ -5878,6 +5920,10 @@ FailureSourceAdded:
     sourceDesc->setSwOutput(nullptr);
 FailurePatchAdded:
     releaseAudioPatchInternal(handle);
+FailurePatchNotAdded:
+    if (swOutput != nullptr) {
+        closeAppSinkOutputWithoutClients(swOutput);
+    }
     return INVALID_OPERATION;
 }
 
@@ -8000,6 +8046,7 @@ void AudioPolicyManager::closeOutput(audio_io_handle_t output)
     if (closingOutput->mPreferredAttrInfo != nullptr) {
         closingOutput->mPreferredAttrInfo->resetActiveClient();
     }
+    onAppSinkOutputClosed(closingOutput);
 }
 
 void AudioPolicyManager::closeInput(audio_io_handle_t input)

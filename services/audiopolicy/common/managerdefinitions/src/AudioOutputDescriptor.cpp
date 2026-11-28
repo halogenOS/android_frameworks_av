@@ -140,11 +140,11 @@ void AudioOutputDescriptor::setClientActive(const sp<TrackClientDescriptor>& cli
     mGlobalActiveCount += delta;
 
     sp<AudioPolicyMix> policyMix = mPolicyMix.promote();
-    if ((policyMix != NULL) && ((policyMix->mCbFlags & AudioMix::kCbFlagNotifyActivity) != 0)) {
-        if ((oldGlobalActiveCount == 0) || (mGlobalActiveCount == 0)) {
-            mClientInterface->onDynamicPolicyMixStateUpdate(policyMix->mDeviceAddress,
-                mGlobalActiveCount > 0 ? MIX_STATE_MIXING : MIX_STATE_IDLE);
-        }
+    if ((policyMix != NULL) && ((oldGlobalActiveCount == 0) || (mGlobalActiveCount == 0)) &&
+            policyMix->setOutputActive(getId(), mGlobalActiveCount > 0) &&
+            ((policyMix->mCbFlags & AudioMix::kCbFlagNotifyActivity) != 0)) {
+        mClientInterface->onDynamicPolicyMixStateUpdate(policyMix->mDeviceAddress,
+            mGlobalActiveCount > 0 ? MIX_STATE_MIXING : MIX_STATE_IDLE);
     }
     client->setActive(active);
 }

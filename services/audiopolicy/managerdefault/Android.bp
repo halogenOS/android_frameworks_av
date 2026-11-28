@@ -16,6 +16,7 @@ cc_library_shared {
     ],
 
     srcs: [
+        "AppSinkOutputs.cpp",
         "AudioPolicyManager.cpp",
         "DirectOutputLoneTrackFollower.cpp",
         "EngineLibrary.cpp",

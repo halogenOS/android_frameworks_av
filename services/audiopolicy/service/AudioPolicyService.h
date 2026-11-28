@@ -228,6 +228,7 @@ public:
                                        bool registration) override;
     binder::Status updatePolicyMixes(
         const ::std::vector<::android::media::AudioMixUpdate>& updates) override;
+    binder::Status releaseAppSinkDevice(const AudioDevice& device) override;
     binder::Status setUidDeviceAffinities(int32_t uid,
                                           const std::vector<AudioDevice>& devices) override;
     binder::Status removeUidDeviceAffinities(int32_t uid) override;
@@ -1244,14 +1245,21 @@ private:
             audio_utils::MutexOrder::kAudioPolicyService_NotificationClientsMutex};
     DefaultKeyedVector<int64_t, sp<NotificationClient>> mNotificationClients
             GUARDED_BY(mNotificationClientsMutex);
-    // The process that registered each mix with per-app direct outputs, by registration id.
-    // Only that process hears of the app sink devices of the mix.
-    std::map<std::string, pid_t> mAppSinkMixOwnerPids GUARDED_BY(mNotificationClientsMutex);
-    void recordAppSinkMixOwner(const std::vector<AudioMix>& mixes, pid_t ownerPid)
+    // The caller that registered each mix with per-app direct outputs, by registration id. Only
+    // that process hears of the app sink devices of the mix, and only that caller may release
+    // them.
+    struct AppSinkMixOwner {
+        uid_t uid;
+        pid_t pid;
+        bool operator==(const AppSinkMixOwner&) const = default;
+    };
+    std::map<std::string, AppSinkMixOwner> mAppSinkMixOwners
+            GUARDED_BY(mNotificationClientsMutex);
+    void recordAppSinkMixOwner(const std::vector<AudioMix>& mixes, AppSinkMixOwner owner)
             EXCLUDES(mNotificationClientsMutex);
     void forgetAppSinkMixOwner(const std::vector<AudioMix>& mixes)
             EXCLUDES(mNotificationClientsMutex);
-    std::optional<pid_t> findAppSinkMixOwner(const String8& regId)
+    std::optional<AppSinkMixOwner> findAppSinkMixOwner(const String8& regId)
             EXCLUDES(mNotificationClientsMutex);
     // Manage all effects configured in audio_effects.conf
     // never hold AudioPolicyService::mMutex when calling AudioPolicyEffects methods as

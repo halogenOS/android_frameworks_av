@@ -586,6 +586,12 @@ public:
         const std::vector<
                 std::pair<AudioMix, std::vector<AudioMixMatchCriterion>>>& mixesWithUpdates);
 
+    // Closes the output of an app sink device that the owner of its mix cannot be told of, and
+    // removes the device, together with the other app sink devices of that app and mix. The mix
+    // no longer matches the tracks of their app until it is registered again. Only the process
+    // that registered the mix may call it.
+    static status_t releaseAppSinkDevice(const AudioDeviceTypeAddr& device);
+
     static status_t setUidDeviceAffinities(uid_t uid, const AudioDeviceTypeAddrVector& devices);
 
     static status_t removeUidDeviceAffinities(uid_t uid);

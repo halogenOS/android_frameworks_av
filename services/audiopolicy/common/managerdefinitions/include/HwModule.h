@@ -129,6 +129,7 @@ public:
 
 private:
     void refreshSupportedDevices();
+    void removePort(const sp<PolicyAudioPort>& port);
 
     const String8 mName; // base name of the audio HW module (primary, a2dp ...)
     audio_module_handle_t mHandle;

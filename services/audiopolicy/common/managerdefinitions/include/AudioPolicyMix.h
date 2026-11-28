@@ -16,6 +16,8 @@
 
 #pragma once
 
+#include <set>
+
 #include "DeviceDescriptor.h"
 #include <utils/RefBase.h>
 #include <media/AudioDeviceTypeAddr.h>
@@ -42,10 +44,30 @@ public:
     void setOutput(const sp<SwAudioOutputDescriptor> &output) { mOutput = output; }
     void clearOutput() { mOutput.clear(); }
 
+    /**
+     * Records whether the output with port id {@code output}, one of the outputs of this mix,
+     * plays. Returns whether the owner of the mix hears of it: on every change for a mix without
+     * per-app direct outputs, and for a mix with them only where the mix as a whole changed
+     * between mixing on any of its outputs and idle on all of them.
+     */
+    bool setOutputActive(audio_port_handle_t output, bool active);
+
+    // Forgets the output with port id {@code output}, which closed.
+    void forgetOutput(audio_port_handle_t output) { mActiveAppSinkOutputs.erase(output); }
+
+    /**
+     * Stops matching the tracks of {@code uid}, whose app sink device was released, for as long
+     * as this mix is registered. Returns whether the mix matched them until now.
+     */
+    bool releaseUid(uid_t uid) { return mReleasedUids.insert(uid).second; }
+    bool hasReleasedUid(uid_t uid) const { return mReleasedUids.contains(uid); }
+
     void dump(String8 *dst, int spaces, int index) const;
 
 private:
     sp<SwAudioOutputDescriptor> mOutput;  // Corresponding output stream
+    std::set<audio_port_handle_t> mActiveAppSinkOutputs;
+    std::set<uid_t> mReleasedUids;
 };
 
 
@@ -161,5 +183,11 @@ private:
 };
 
 std::optional<std::string> extractAddressFromAudioAttributes(const audio_attributes_t& attr);
+
+/**
+ * The mix with per-app direct outputs that opened {@code output} on an app sink device of its own,
+ * or null where {@code output} is no such output.
+ */
+sp<AudioPolicyMix> findAppSinkMix(const sp<SwAudioOutputDescriptor>& output);
 
 } // namespace android

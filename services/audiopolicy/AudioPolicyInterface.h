@@ -19,6 +19,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 
 #include <android/media/AppSinkRing.h>
 #include <android/media/DeviceConnectedState.h>
@@ -380,6 +381,15 @@ public:
     virtual status_t updatePolicyMix(
         const AudioMix& mix,
         const std::vector<AudioMixMatchCriterion>& updatedCriteria) = 0;
+
+    // Closes the output of the app sink device and every other output of its mix that plays for
+    // the same apps, and removes their devices. The mix stops matching the tracks of those apps,
+    // for as long as it is registered.
+    virtual status_t releaseAppSinkDevice(const AudioDeviceTypeAddr& device) = 0;
+    // The registration id of the mix whose open output plays on the app sink device, or nothing
+    // where no open output plays on it.
+    virtual std::optional<String8> getAppSinkDeviceMixRegId(
+            const AudioDeviceTypeAddr& device) const = 0;
 
     virtual status_t setUidDeviceAffinities(uid_t uid, const AudioDeviceTypeAddrVector& devices)
             = 0;

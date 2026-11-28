@@ -148,7 +148,9 @@ void AudioPolicyMix::dump(String8 *dst, int spaces, int index) const
 
     dst->appendFormat("%*s- is persistent: %d\n", spaces, "", mIsPersistent);
 
-    dst->appendFormat("%*s- per-app direct outputs: %d\n", spaces, "", mPerAppDirectOutputs);
+    if (mPerAppDirectOutputs) {
+        dst->appendFormat("%*s- per-app direct outputs\n", spaces, "");
+    }
 
     dst->appendFormat("%*s- output: %d\n", spaces, "",
             mOutput == nullptr ? 0 : mOutput->mIoHandle);
@@ -356,7 +358,8 @@ status_t AudioPolicyMixCollection::getOutputForAttr(
             continue; // Primary output already found
         }
 
-        if(!mixMatch(policyMix.get(), i, attributes, flags, config, uid, session)) {
+        if (!mixMatch(policyMix.get(), i, attributes, flags, config, uid, session) ||
+                policyMix->hasReleasedUid(uid)) {
             ALOGV("%s: Mix %zu: does not match", __func__, i);
             continue; // skip the mix
         }
@@ -487,6 +490,9 @@ sp<DeviceDescriptor> AudioPolicyMixCollection::getDeviceAndMixForOutput(
         const sp<SwAudioOutputDescriptor> &output,
         const DeviceVector &availableOutputDevices)
 {
+    if (findAppSinkMix(output) != nullptr) {
+        return output->supportedDevices().itemAt(0);
+    }
     for (size_t i = 0; i < size(); i++) {
         if (itemAt(i)->getOutput() == output) {
             // This Desc is involved in a Mix, which has the highest prio
@@ -770,6 +776,24 @@ std::optional<std::string> extractAddressFromAudioAttributes(const audio_attribu
         return match[1].str();
     }
     return std::nullopt;
+}
+
+bool AudioPolicyMix::setOutputActive(audio_port_handle_t output, bool active) {
+    if (!mPerAppDirectOutputs) {
+        return true;
+    }
+    const bool wasMixing = !mActiveAppSinkOutputs.empty();
+    if (active) {
+        mActiveAppSinkOutputs.insert(output);
+    } else {
+        mActiveAppSinkOutputs.erase(output);
+    }
+    return wasMixing != !mActiveAppSinkOutputs.empty();
+}
+
+sp<AudioPolicyMix> findAppSinkMix(const sp<SwAudioOutputDescriptor>& output) {
+    const sp<AudioPolicyMix> mix = output->mPolicyMix.promote();
+    return mix != nullptr && mix->mPerAppDirectOutputs ? mix : nullptr;
 }
 
 }; //namespace android

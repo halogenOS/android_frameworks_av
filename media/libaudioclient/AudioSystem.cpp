@@ -2233,6 +2233,14 @@ status_t AudioSystem::updatePolicyMixes(
     return statusTFromBinderStatus(aps->updatePolicyMixes(updatesAidl));
 }
 
+status_t AudioSystem::releaseAppSinkDevice(const AudioDeviceTypeAddr& device) {
+    const sp<IAudioPolicyService> aps = get_audio_policy_service();
+    if (aps == nullptr) return AudioPolicyServiceTraits::getError();
+
+    AudioDevice deviceAidl = VALUE_OR_RETURN_STATUS(legacy2aidl_AudioDeviceTypeAddress(device));
+    return statusTFromBinderStatus(aps->releaseAppSinkDevice(deviceAidl));
+}
+
 status_t AudioSystem::setUidDeviceAffinities(uid_t uid, const AudioDeviceTypeAddrVector& devices) {
     const sp<IAudioPolicyService> aps = get_audio_policy_service();
     if (aps == nullptr) return AudioPolicyServiceTraits::getError();

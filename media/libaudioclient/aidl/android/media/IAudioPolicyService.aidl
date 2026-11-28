@@ -309,6 +309,16 @@ interface IAudioPolicyService {
 
     void updatePolicyMixes(in AudioMixUpdate[] updates);
 
+    /**
+     * Closes the output of an app sink device that the owner of its mix cannot be told of, and
+     * removes the device, so that the app does not wait on a ring nobody reads. The other app sink
+     * devices of that app and mix go too. The tracks on the closed outputs are invalidated, and
+     * the mix no longer matches the tracks of their app until it is registered again, so they
+     * play on their normal output. Only the process that registered the mix may call it. Any
+     * other caller gets PERMISSION_DENIED, as does a device without an open output.
+     */
+    void releaseAppSinkDevice(in AudioDevice device);
+
     void setUidDeviceAffinities(int /* uid_t */ uid, in AudioDevice[] devices);
 
     void removeUidDeviceAffinities(int /* uid_t */ uid);

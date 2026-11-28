@@ -123,12 +123,23 @@ status_t HwModule::removeOutputProfile(const std::string& name)
             for (const auto &device : mOutputProfiles[i]->getSupportedDevices()) {
                 removeDynamicDevice(device);
             }
+            removePort(mOutputProfiles[i]);
             mOutputProfiles.removeAt(i);
             break;
         }
     }
 
     return NO_ERROR;
+}
+
+void HwModule::removePort(const sp<PolicyAudioPort>& port)
+{
+    for (size_t i = 0; i < mPorts.size(); i++) {
+        if (mPorts[i] == port) {
+            mPorts.removeAt(i);
+            return;
+        }
+    }
 }
 
 status_t HwModule::addInputProfile(const std::string& name, const audio_config_t *config,
@@ -160,6 +171,7 @@ status_t HwModule::removeInputProfile(const std::string& name)
             for (const auto &device : mInputProfiles[i]->getSupportedDevices()) {
                 removeDynamicDevice(device);
             }
+            removePort(mInputProfiles[i]);
             mInputProfiles.removeAt(i);
             break;
         }

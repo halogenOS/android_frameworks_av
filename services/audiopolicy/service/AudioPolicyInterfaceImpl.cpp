@@ -2121,12 +2121,13 @@ Status AudioPolicyService::registerPolicyMixes(const std::vector<media::AudioMix
     if (mAudioPolicyManager == NULL) {
         return binderStatusFromStatusT(NO_INIT);
     }
-    const pid_t callingPid = IPCThreadState::self()->getCallingPid();
+    const AppSinkMixOwner caller{.uid = IPCThreadState::self()->getCallingUid(),
+                                 .pid = IPCThreadState::self()->getCallingPid()};
     AutoCallerClear acc;
     if (registration) {
         const status_t status = mAudioPolicyManager->registerPolicyMixes(mixes);
         if (status == NO_ERROR) {
-            recordAppSinkMixOwner(mixes, callingPid);
+            recordAppSinkMixOwner(mixes, caller);
         }
         return binderStatusFromStatusT(status);
     } else {
@@ -2153,6 +2154,25 @@ AudioPolicyService::getRegisteredPolicyMixes(std::vector<::android::media::Audio
     }
 
     return binderStatusFromStatusT(status);
+}
+
+Status AudioPolicyService::releaseAppSinkDevice(const AudioDevice& deviceAidl) {
+    AudioDeviceTypeAddr device = VALUE_OR_RETURN_BINDER_STATUS(
+            aidl2legacy_AudioDeviceTypeAddress(deviceAidl));
+    const AppSinkMixOwner caller{.uid = IPCThreadState::self()->getCallingUid(),
+                                 .pid = IPCThreadState::self()->getCallingPid()};
+    audio_utils::lock_guard _l(mMutex);
+    if (mAudioPolicyManager == nullptr) {
+        return binderStatusFromStatusT(NO_INIT);
+    }
+    const std::optional<String8> regId = mAudioPolicyManager->getAppSinkDeviceMixRegId(device);
+    if (!regId.has_value() || findAppSinkMixOwner(*regId) != caller) {
+        ALOGW("%s: uid %d pid %d did not register the mix of %s", __func__, caller.uid,
+              caller.pid, device.toString().c_str());
+        return binderStatusFromStatusT(PERMISSION_DENIED);
+    }
+    AutoCallerClear acc;
+    return binderStatusFromStatusT(mAudioPolicyManager->releaseAppSinkDevice(device));
 }
 
 Status AudioPolicyService::updatePolicyMixes(
