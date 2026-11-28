@@ -137,6 +137,9 @@ public:
     /** The AudioMix is persistent and will be kept alive to output silence even when no audio data
      *  is provided */
     bool            mIsPersistent = false;
+    /** Each app whose track the mix matches plays on a direct output of its own, which hands the
+     *  frames of the track unchanged to the owner of the mix */
+    bool            mPerAppDirectOutputs = false;
 };
 
 

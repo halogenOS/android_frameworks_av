@@ -4726,6 +4726,7 @@ status_t AudioPolicyManager::getRegisteredPolicyMixes(std::vector<AudioMix>& _ai
         _aidl_return.back().mDeviceType = policyMix->mDeviceType;
         _aidl_return.back().mToken = policyMix->mToken;
         _aidl_return.back().mVirtualDeviceId = policyMix->mVirtualDeviceId;
+        _aidl_return.back().mPerAppDirectOutputs = policyMix->mPerAppDirectOutputs;
     }
 
     ALOGVV("%s() returning %zu registered mixes", __func__, _aidl_return.size());

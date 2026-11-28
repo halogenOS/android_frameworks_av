@@ -247,6 +247,7 @@ aidl2legacy_AudioMix(const media::AudioMix& aidl) {
     legacy.mToken = aidl.mToken;
     legacy.mVirtualDeviceId = aidl.mVirtualDeviceId;
     legacy.mIsPersistent = aidl.mIsPersistent;
+    legacy.mPerAppDirectOutputs = aidl.perAppDirectOutputs;
     return legacy;
 }
 
@@ -273,6 +274,7 @@ legacy2aidl_AudioMix(const AudioMix& legacy) {
     aidl.mToken = legacy.mToken;
     aidl.mVirtualDeviceId = legacy.mVirtualDeviceId;
     aidl.mIsPersistent = legacy.mIsPersistent;
+    aidl.perAppDirectOutputs = legacy.mPerAppDirectOutputs;
     return aidl;
 }
 

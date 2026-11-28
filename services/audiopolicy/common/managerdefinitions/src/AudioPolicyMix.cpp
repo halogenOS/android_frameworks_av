@@ -148,6 +148,8 @@ void AudioPolicyMix::dump(String8 *dst, int spaces, int index) const
 
     dst->appendFormat("%*s- is persistent: %d\n", spaces, "", mIsPersistent);
 
+    dst->appendFormat("%*s- per-app direct outputs: %d\n", spaces, "", mPerAppDirectOutputs);
+
     dst->appendFormat("%*s- output: %d\n", spaces, "",
             mOutput == nullptr ? 0 : mOutput->mIoHandle);
 

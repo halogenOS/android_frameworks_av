@@ -45,4 +45,9 @@ parcelable AudioMix {
     int mVirtualDeviceId;
     /** The AudioMix is persistent and will be kept alive to output silence when no audio data is injected */
     boolean mIsPersistent;
+    /**
+     * Each app whose track the mix matches plays on a direct output of its own, which hands the
+     * frames of the track unchanged to the owner of the mix. Only a loop-back mix of players.
+     */
+    boolean perAppDirectOutputs;
 }
