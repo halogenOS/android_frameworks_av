@@ -20,6 +20,7 @@
 #include <chrono>
 #include <functional>
 
+#include <android/media/AppSinkRing.h>
 #include <android/media/DeviceConnectedState.h>
 #include <android/media/TrackInternalMuteInfo.h>
 #include <android/media/audio/common/AudioConfigBase.h>
@@ -779,6 +780,10 @@ public:
     // output runs for nullopt.
     virtual status_t setSampleRateReportedToApps(audio_io_handle_t output,
                                                  std::optional<uint32_t> sampleRate) = 0;
+
+    // Gets the shared-memory ring of the output stream opened as `output` on the app sink module
+    // (kAppSinkModuleName), with the configuration the stream was opened with.
+    virtual status_t getAppSinkRing(audio_io_handle_t output, media::AppSinkRing* ring) = 0;
 
     virtual status_t getMmapPolicyInfos(
             media::audio::common::AudioMMapPolicyType policyType,

@@ -16,6 +16,7 @@
 
 package android.media;
 
+import android.media.AppSinkRing;
 import android.media.AudioPatchFw;
 import android.media.AudioPolicyConfig;
 import android.media.AudioPortFw;
@@ -326,6 +327,9 @@ interface IAudioFlingerService {
 
     /** Makes the playback output report the rate at which the output runs to apps. */
     void clearSampleRateReportedToApps(int /* audio_io_handle_t */ output);
+
+    /** Gets the ring of the app sink output stream opened as the output. */
+    AppSinkRing getAppSinkRing(int /* audio_io_handle_t */ output);
 
     // When adding a new method, please review and update
     // IAudioFlinger.h AudioFlingerServerAdapter::Delegate::TransactionCode

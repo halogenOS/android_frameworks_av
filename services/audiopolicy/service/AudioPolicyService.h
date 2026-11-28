@@ -1018,6 +1018,8 @@ private:
         status_t setSampleRateReportedToApps(audio_io_handle_t output,
                                              std::optional<uint32_t> sampleRate) override;
 
+        status_t getAppSinkRing(audio_io_handle_t output, media::AppSinkRing* ring) override;
+
         status_t getMmapPolicyInfos(
                 media::audio::common::AudioMMapPolicyType policyType,
                 std::vector<media::audio::common::AudioMMapPolicyInfo> *policyInfos) override;

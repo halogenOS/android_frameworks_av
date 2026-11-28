@@ -926,6 +926,12 @@ status_t AudioFlingerClientAdapter::setSampleRateReportedToApps(
             mDelegate->setSampleRateReportedToApps(outputAidl, sampleRateAidl));
 }
 
+status_t AudioFlingerClientAdapter::getAppSinkRing(audio_io_handle_t output,
+                                                   media::AppSinkRing* ring) {
+    int32_t outputAidl = VALUE_OR_RETURN_STATUS(legacy2aidl_audio_io_handle_t_int32_t(output));
+    return statusTFromBinderStatus(mDelegate->getAppSinkRing(outputAidl, ring));
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // AudioFlingerServerAdapter
 AudioFlingerServerAdapter::AudioFlingerServerAdapter(
@@ -1501,6 +1507,13 @@ Status AudioFlingerServerAdapter::clearSampleRateReportedToApps(int32_t output) 
             VALUE_OR_RETURN_BINDER(aidl2legacy_int32_t_audio_io_handle_t(output));
     return Status::fromStatusT(
             mDelegate->setSampleRateReportedToApps(outputLegacy, std::nullopt));
+}
+
+Status AudioFlingerServerAdapter::getAppSinkRing(int32_t output,
+                                                 media::AppSinkRing* _aidl_return) {
+    audio_io_handle_t outputLegacy =
+            VALUE_OR_RETURN_BINDER(aidl2legacy_int32_t_audio_io_handle_t(output));
+    return Status::fromStatusT(mDelegate->getAppSinkRing(outputLegacy, _aidl_return));
 }
 
 } // namespace android

@@ -246,6 +246,7 @@ BINDER_METHOD_ENTRY(resetReferencesForTest) \
 BINDER_METHOD_ENTRY(getFlushFromFrameSupport) \
 BINDER_METHOD_ENTRY(setSampleRateReportedToApps) \
 BINDER_METHOD_ENTRY(clearSampleRateReportedToApps) \
+BINDER_METHOD_ENTRY(getAppSinkRing) \
 
 // singleton for Binder Method Statistics for IAudioFlinger
 static auto& getIAudioFlingerStatistics() {
@@ -5201,6 +5202,15 @@ status_t AudioFlinger::setSampleRateReportedToApps(audio_io_handle_t output,
     return NO_ERROR;
 }
 
+status_t AudioFlinger::getAppSinkRing(audio_io_handle_t output, media::AppSinkRing* ring) {
+    AppSinkRingMemory memory =
+            VALUE_OR_RETURN_STATUS(mDevicesFactoryHal->duplicateRingMemory(output));
+    ring->memory = os::ParcelFileDescriptor(std::move(memory.fd));
+    ring->config = VALUE_OR_RETURN_STATUS(
+            legacy2aidl_audio_config_base_t_AudioConfigBase(memory.config, false /*isInput*/));
+    return NO_ERROR;
+}
+
 // ----------------------------------------------------------------------------
 
 status_t AudioFlinger::onTransactWrapper(TransactionCode code,
@@ -5239,6 +5249,7 @@ status_t AudioFlinger::onTransactWrapper(TransactionCode code,
         case TransactionCode::GET_FLUSH_FROM_FRAME_SUPPORT:
         case TransactionCode::SET_SAMPLE_RATE_REPORTED_TO_APPS:
         case TransactionCode::CLEAR_SAMPLE_RATE_REPORTED_TO_APPS:
+        case TransactionCode::GET_APP_SINK_RING:
             ALOGW("%s: transaction %d received from PID %d",
                   __func__, static_cast<int>(code), IPCThreadState::self()->getCallingPid());
             // return status only for non void methods

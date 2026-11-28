@@ -38,6 +38,7 @@
 #include <vector>
 
 #include <android/content/AttributionSourceState.h>
+#include <android/media/AppSinkRing.h>
 #include <android/media/AudioVibratorInfo.h>
 #include <android/media/BnAudioFlingerService.h>
 #include <android/media/BpAudioFlingerService.h>
@@ -412,6 +413,9 @@ public:
     // output runs for nullopt.
     virtual status_t setSampleRateReportedToApps(audio_io_handle_t output,
                                                  std::optional<uint32_t> sampleRate) = 0;
+
+    // Gets the ring of the app sink output stream opened as `output`.
+    virtual status_t getAppSinkRing(audio_io_handle_t output, media::AppSinkRing* ring) = 0;
 };
 
 /**
@@ -538,6 +542,7 @@ public:
             media::audio::common::FlushFromFrameSupport *support) override;
     status_t setSampleRateReportedToApps(audio_io_handle_t output,
                                          std::optional<uint32_t> sampleRate) override;
+    status_t getAppSinkRing(audio_io_handle_t output, media::AppSinkRing* ring) override;
 
 private:
     const sp<media::IAudioFlingerService> mDelegate;
@@ -646,6 +651,7 @@ public:
                     media::BnAudioFlingerService::TRANSACTION_setSampleRateReportedToApps,
             CLEAR_SAMPLE_RATE_REPORTED_TO_APPS =
                     media::BnAudioFlingerService::TRANSACTION_clearSampleRateReportedToApps,
+            GET_APP_SINK_RING = media::BnAudioFlingerService::TRANSACTION_getAppSinkRing,
         };
 
     protected:
@@ -790,6 +796,7 @@ public:
             media::audio::common::FlushFromFrameSupport* _aidl_return) override;
     Status setSampleRateReportedToApps(int32_t output, int32_t sampleRate) override;
     Status clearSampleRateReportedToApps(int32_t output) override;
+    Status getAppSinkRing(int32_t output, media::AppSinkRing* _aidl_return) override;
 private:
     const sp<AudioFlingerServerAdapter::Delegate> mDelegate;
 };

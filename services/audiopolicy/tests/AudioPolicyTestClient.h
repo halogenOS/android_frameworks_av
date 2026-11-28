@@ -130,6 +130,11 @@ public:
         return NO_ERROR;
     }
 
+    status_t getAppSinkRing(audio_io_handle_t /*output*/,
+                            media::AppSinkRing* /*ring*/) override {
+        return INVALID_OPERATION;
+    }
+
     status_t getMmapPolicyInfos(
             media::audio::common::AudioMMapPolicyType /*policyType*/,
             std::vector<media::audio::common::AudioMMapPolicyInfo>* /*policyInfos*/) override {

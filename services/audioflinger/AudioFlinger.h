@@ -40,6 +40,7 @@
 #include <media/IAudioFlinger.h>
 #include <media/IAudioPolicyServiceLocal.h>
 #include <media/MediaMetricsItem.h>
+#include <media/audiohal/AppSinkDevicesFactoryHal.h>
 #include <media/audiohal/DevicesFactoryHalInterface.h>
 #include <mediautils/Synchronization.h>
 #include <psh_utils/AudioPowerManager.h>
@@ -291,6 +292,8 @@ private:
     status_t setSampleRateReportedToApps(audio_io_handle_t output,
                                          std::optional<uint32_t> sampleRate) final
             EXCLUDES_AudioFlinger_Mutex;
+
+    status_t getAppSinkRing(audio_io_handle_t output, media::AppSinkRing* ring) final;
 
     status_t onTransactWrapper(TransactionCode code, const Parcel& data, uint32_t flags,
             const std::function<status_t()>& delegate) final EXCLUDES_AudioFlinger_Mutex;
@@ -694,8 +697,8 @@ private:
     std::set<AudioHwDevice*, decltype(&inputBufferSizeDevsCmp)>
             mInputBufferSizeOrderedDevs GUARDED_BY(hardwareMutex()) {inputBufferSizeDevsCmp};
 
-     const sp<DevicesFactoryHalInterface> mDevicesFactoryHal =
-             DevicesFactoryHalInterface::create();
+     const sp<AppSinkDevicesFactoryHal> mDevicesFactoryHal =
+             sp<AppSinkDevicesFactoryHal>::make(DevicesFactoryHalInterface::create());
      /* const */ sp<DevicesFactoryHalCallback> mDevicesFactoryHalCallback;  // set onFirstRef().
 
     // for dump, indicates which hardware operation is currently in progress (but not stream ops)

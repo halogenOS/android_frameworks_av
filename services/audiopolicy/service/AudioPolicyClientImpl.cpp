@@ -394,6 +394,15 @@ status_t AudioPolicyService::AudioPolicyClient::setSampleRateReportedToApps(
     return af->setSampleRateReportedToApps(output, sampleRate);
 }
 
+status_t AudioPolicyService::AudioPolicyClient::getAppSinkRing(audio_io_handle_t output,
+                                                               media::AppSinkRing* ring) {
+    sp<IAudioFlinger> af = AudioSystem::get_audio_flinger();
+    if (af == nullptr) {
+        return PERMISSION_DENIED;
+    }
+    return af->getAppSinkRing(output, ring);
+}
+
 status_t AudioPolicyService::AudioPolicyClient::getMmapPolicyInfos(
         media::audio::common::AudioMMapPolicyType policyType,
         std::vector<media::audio::common::AudioMMapPolicyInfo> *policyInfos) {
